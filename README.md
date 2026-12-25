@@ -1,0 +1,44 @@
+# S&Z Alarm
+
+Android alarm for Structure & Zones alerts (Flutter screens, native Kotlin alarm service).
+
+## Set up from your phone
+1. Create an empty **private** repository on github.com, with a README so it has a `main` branch.
+2. In the repository: Settings > Secrets and variables > Actions. Add these four secrets
+   using the values in your signing backup: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
+   `KEY_ALIAS`, `KEY_PASSWORD`. (Use the browser's "Desktop site" if a menu is missing.)
+3. Add file > Upload files: upload `sz-alarm-source.zip` and commit.
+4. Code > Codespaces > Create codespace on main. In its terminal run:
+
+       unzip -o sz-alarm-source.zip && rm sz-alarm-source.zip && git add -A && git commit -m "Add app" && git push
+
+5. Delete the codespace. Open the Actions tab and watch "Build APK".
+
+Never upload the signing backup to the repository.
+
+## Build and install
+Every push to `main` builds; you can also use Actions > Build APK > Run workflow.
+Download the APK from Releases, open it and allow "install unknown apps".
+Later builds install over it (same key, higher version code).
+
+## Phone permissions
+The app opens a setup screen after sign-in: notifications, full-screen alerts, battery
+optimisation exemption and autostart. Turn alarm volume up, then use Settings > Test alarm.
+
+## How it behaves
+* The master switch is off after install. While off, the app makes no alert, pair or zone requests
+  (signing in and out still work).
+* Force-stop, a powered-off phone or no internet prevent ringing.
+* After a reboot, monitoring resumes once you unlock the phone for the first time.
+* While the phone is unlocked and in use, Android shows a banner with Stop instead of the full page.
+  The sound still loops.
+
+## Check on a real phone
+- [ ] Sign in
+- [ ] Test alarm, locked, app swiped away
+- [ ] A real alert, locked, app swiped away
+- [ ] Still ringing after 5 minutes, until Stop
+- [ ] 8 hours locked, then a real alert
+- [ ] Reboot, unlock, real alert
+- [ ] Switch off: no checks, no ringing (also after reboot)
+- [ ] Second build installs as an update
