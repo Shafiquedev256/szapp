@@ -8,6 +8,7 @@ import 'ui/alerts.dart';
 import 'ui/home.dart';
 import 'ui/login.dart';
 import 'ui/pairs.dart';
+import 'ui/price_alarms.dart';
 import 'ui/settings.dart';
 import 'ui/setup.dart';
 import 'ui/zones.dart';
@@ -75,7 +76,14 @@ class _ShellState extends State<Shell> {
     const titles = ['Home', 'Alerts', 'Zones', 'Pairs', 'Settings'];
     final ringing = s['ringing'] as int? ?? 0;
     return Scaffold(
-      appBar: AppBar(title: Text(titles[tab])),
+      appBar: AppBar(title: Text(titles[tab]), actions: [
+        IconButton(
+          tooltip: 'Price alarms',
+          icon: const Icon(Icons.add_alarm),
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const PriceAlarmsScreen())),
+        ),
+      ]),
       body: Column(children: [
         if (ringing > 0)
           MaterialBanner(
