@@ -25,6 +25,13 @@ class LogicTest {
         assertTrue(Logic.shouldRing(alert("a", late = true), Rules(emptySet(), emptySet(), false)))
     }
 
+    @Test fun manualAlarmRingsOnlyOnItsSide() {
+        assertTrue(PriceLogic.reached(1.2, 1.1, "above"))
+        assertFalse(PriceLogic.reached(1.0, 1.1, "above"))
+        assertTrue(PriceLogic.reached(1.0, 1.1, "below"))
+        assertFalse(PriceLogic.reached(1.2, 1.1, "below"))
+    }
+
     @Test fun sinceNeverGoesBeforeSwitchOn() {
         assertEquals(1000L, Logic.since(1000L, 1000L))
     }
