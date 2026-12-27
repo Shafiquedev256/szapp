@@ -27,6 +27,10 @@ class Api {
 
   static Future<Json> pair(String id) => _send('GET', '/api/pairs/${Uri.encodeComponent(id)}');
 
+  /// The EA's lines and labels for one pair and timeframe.
+  static Future<Json> drawings(String id, String tf) =>
+      _send('GET', '/api/pairs/${Uri.encodeComponent(id)}/drawings?tf=$tf');
+
   static Future<List<Json>> zones(Map<String, String> filters) async {
     final query = Uri(queryParameters: filters).query;
     return jsonList((await _send('GET', '/api/zones?$query'))['zones']);

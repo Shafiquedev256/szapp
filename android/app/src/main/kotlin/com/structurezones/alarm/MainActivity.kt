@@ -106,6 +106,10 @@ class MainActivity : FlutterActivity() {
                 )
                 runOnUiThread { result.success(value) }
             }
+            "candles" -> background {
+                if (!store.monitoring) throw ApiException(0, "The app is switched off. Turn it on from Home.")
+                PriceAlarms.candles(PriceAlarms.url(store), call.argument<String>("symbol")!!, call.argument<String>("tf")!!)
+            }
             "savePriceUrl" -> {
                 var url = call.argument<String>("url")!!.trim().trimEnd('/').removeSuffix("/prices")
                 if (url.isNotEmpty() && !url.contains("://")) url = "https://$url"

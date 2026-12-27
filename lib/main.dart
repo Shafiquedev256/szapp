@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'data/bridge.dart';
 import 'data/models.dart';
 import 'ui/alerts.dart';
+import 'ui/chart.dart';
 import 'ui/checklist.dart';
 import 'ui/home.dart';
 import 'ui/login.dart';
@@ -78,6 +79,12 @@ class _ShellState extends State<Shell> {
     final ringing = s['ringing'] as int? ?? 0;
     return Scaffold(
       appBar: AppBar(title: Text(titles[tab]), actions: [
+        IconButton(
+          tooltip: 'Live chart',
+          icon: const Icon(Icons.candlestick_chart),
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const ChartScreen())),
+        ),
         IconButton(
           tooltip: 'Pairs without zones',
           icon: const Icon(Icons.checklist),

@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.time.Instant
 import java.util.UUID
 
@@ -114,9 +115,14 @@ object PriceAlarms {
         return hits
     }
 
-    /** Reads GET <url>/prices from the price server. */
-    fun fetch(url: String): JSONObject {
-        val c = URL("$url/prices").openConnection() as HttpURLConnection
+    fun fetch(url: String): JSONObject = get("$url/prices")
+
+    fun candles(url: String, symbol: String, tf: String): String =
+        get("$url/candles?symbol=${URLEncoder.encode(symbol, "UTF-8")}&tf=$tf").toString()
+
+    /** Reads JSON from the price server. */
+    private fun get(address: String): JSONObject {
+        val c = URL(address).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 8_000
             c.readTimeout = 8_000
