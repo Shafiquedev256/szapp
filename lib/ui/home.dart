@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,7 @@ import '../data/api.dart';
 import '../data/bridge.dart';
 import '../data/models.dart';
 import 'common.dart';
+import 'zones.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.state, required this.refreshState});
@@ -18,15 +20,18 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int version = 0;
+  List<Json>? zones;
+  Json prices = {};
+  Object? error;
   Timer? timer;
+  bool busy = false;
+  DateTime loadedAt = DateTime(0);
 
   @override
   void initState() {
     super.initState();
-    timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (widget.state['monitoring'] == true) setState(() => version++);
-    });
+    refresh();
+    timer = Timer.periodic(const Duration(seconds: 3), (_) => refresh());
   }
 
   @override
@@ -35,7 +40,49 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<(List<Json>, List<Json>)> load() async => (await Api.pairs(), await Api.alerts(limit: 10));
+  /// Prices every 3 seconds, zones every 30, without blanking the list.
+  Future<void> refresh() async {
+    if (busy || widget.state['monitoring'] != true) return;
+    busy = true;
+    try {
+      if (DateTime.now().difference(loadedAt).inSeconds >= 30) {
+        loadedAt = DateTime.now();
+        try {
+          zones = await Api.zones({'state': 'active'});
+          error = null;
+        } catch (e) {
+          error = e;
+        }
+      }
+      final feed = jsonDecode((await Bridge.map('priceState'))['feed'] as String? ?? '{}') as Json;
+      prices = feed['connected'] == true ? (feed['prices'] as Map?)?.cast<String, dynamic>() ?? {} : {};
+    } finally {
+      busy = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> reload() {
+    loadedAt = DateTime(0);
+    return refresh();
+  }
+
+  /// Nearest first; zones without a live price go last.
+  List<Widget> zoneCards() {
+    final rows = [
+      for (final z in zones!)
+        (z, pipsToZone(z, (prices[quoteKey(prices.keys, text(z['symbol']))] as Map?)?['bid']))
+    ]..sort((a, b) => (a.$2 ?? double.infinity).compareTo(b.$2 ?? double.infinity));
+    return [
+      for (final (z, pips) in rows)
+        ZoneCard(z,
+            distance: pips == null
+                ? 'No live price'
+                : pips == 0
+                    ? 'In zone'
+                    : '${pips.toStringAsFixed(1)} pips'),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,29 +103,27 @@ class _HomeScreenState extends State<HomeScreen> {
           onChanged: (v) async {
             await Bridge.call('setMonitoring', {'on': v});
             await widget.refreshState();
-            if (mounted) setState(() => version++);
+            await reload();
           },
         ),
       ),
       Expanded(
         child: !on
-            ? const Center(child: Text('Turn monitoring on to see the latest alerts.'))
-            : Loader<(List<Json>, List<Json>)>(
-                key: ValueKey(version),
-                load: load,
-                build: (context, data, reload) {
-                  final (pairs, alerts) = data;
-                  return [
-                    Text('EA status', style: Theme.of(context).textTheme.titleMedium),
-                    if (pairs.isEmpty) const Text('No pairs yet.'),
-                    for (final p in pairs) EaRow(p),
-                    const SizedBox(height: 16),
-                    Text('Latest alerts', style: Theme.of(context).textTheme.titleMedium),
-                    if (alerts.isEmpty) const Text('No alerts yet.'),
-                    for (final a in alerts.take(10)) AlertCard(a),
-                  ];
-                },
-              ),
+            ? const Center(child: Text('Turn monitoring on to see your zones.'))
+            : zones == null && error == null
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: reload,
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        if (error != null) Text(errorText(error)),
+                        if (zones != null && zones!.isEmpty) const Text('No active zones in the database.'),
+                        if (zones != null) ...zoneCards(),
+                      ],
+                    ),
+                  ),
       ),
     ]);
   }

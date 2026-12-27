@@ -71,14 +71,51 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
   }
 
   Future<void> add(String symbol, num bid) async {
-    final value = await ask('Alarm for $symbol', 'Price, now $bid');
-    final level = double.tryParse((value ?? '').replaceAll(',', '.'));
-    if (level == null || level <= 0) return;
+    var value = '', direction = 'above';
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) {
+        final level = double.tryParse(value.trim().replaceAll(',', '.'));
+        final now = level != null && level > 0 && (direction == 'above' ? bid >= level : bid <= level);
+        return AlertDialog(
+          title: Text('Alarm for $symbol'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'above', label: Text('Above')),
+                ButtonSegment(value: 'below', label: Text('Below')),
+              ],
+              selected: {direction},
+              onSelectionChanged: (v) => update(() => direction = v.first),
+            ),
+            TextField(
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                hintText: 'Price, now $bid',
+                helperText: now ? 'Already $direction: rings at once.' : 'Rings when price is $direction this.',
+              ),
+              onChanged: (v) => update(() => value = v),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: level == null || level <= 0 ? null : () => Navigator.pop(context, true),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (save != true) return;
+    final level = double.parse(value.trim().replaceAll(',', '.'));
     await Bridge.call('addPriceAlarm', {
       'symbol': symbol,
       'low': level,
       'high': level,
       'digits': digitsOf(level, bid),
+      'when': direction,
     });
     await refresh();
   }
@@ -95,6 +132,9 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
     final feed = jsonDecode(data['feed'] as String? ?? '{}') as Json;
     final prices = (feed['prices'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final heading = Theme.of(context).textTheme.titleMedium;
+    final watched = {
+      for (final s in List<String>.from(data['dbPairs'] as List? ?? [])) quoteKey(prices.keys, s),
+    };
     final status = text(data['url']).isEmpty
         ? 'Tap to add your price server URL.'
         : feed['connected'] == true
@@ -114,10 +154,11 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
         if (alarms.isEmpty) const Text('None yet. Tap a price below to add one.'),
         for (final a in alarms)
           SwitchListTile(
-            title: Text('${text(a['symbol'])}  ${price(a['low'], a['digits'])}'
+            title: Text('${text(a['symbol'])}  ${a['when'] == null ? '' : '${a['when']} '}${price(a['low'], a['digits'])}'
                 '${a['low'] == a['high'] ? '' : ' to ${price(a['high'], a['digits'])}'}'),
-            subtitle: Text(a['on'] == true ? 'Armed' : 'Off'),
-            secondary: IconButton(
+            subtitle: Text('${a['zone'] == true ? 'Zone · ' : ''}${a['on'] == true ? 'Armed' : 'Off'}'),
+            // Zone alarms follow the database, so they can be switched off but not deleted.
+            secondary: a['zone'] == true ? const Icon(Icons.layers_outlined) : IconButton(
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
                 await Bridge.call('deletePriceAlarm', {'id': a['id']});
@@ -131,8 +172,9 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
             },
           ),
         Text('Live prices (bid)', style: heading),
+        if (watched.isEmpty) const Text('Turn monitoring on to load your database pairs.'),
         for (final e in prices.entries)
-          if ((e.value as Map)['bid'] is num)
+          if (watched.contains(e.key) && (e.value as Map)['bid'] is num)
             ListTile(
               dense: true,
               title: Text(e.key),

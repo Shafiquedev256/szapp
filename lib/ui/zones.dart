@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../data/api.dart';
-import '../data/bridge.dart';
 import '../data/models.dart';
 import 'common.dart';
 
@@ -51,9 +50,10 @@ class _ZonesScreenState extends State<ZonesScreen> {
 }
 
 class ZoneCard extends StatelessWidget {
-  const ZoneCard(this.zone, {super.key});
+  const ZoneCard(this.zone, {super.key, this.distance});
 
   final Json zone;
+  final String? distance;
 
   @override
   Widget build(BuildContext context) {
@@ -67,22 +67,7 @@ class ZoneCard extends StatelessWidget {
           '${text(zone['status'])} · from ${text(zone['sourceTf'])} · ${when(zone['formedAt'])}',
         ),
         isThreeLine: true,
-        trailing: zone['top'] is num && zone['bottom'] is num
-            ? IconButton(
-                tooltip: 'Set price alarm',
-                icon: const Icon(Icons.add_alarm),
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  await Bridge.call('addPriceAlarm', {
-                    'symbol': text(zone['symbol']),
-                    'low': zone['bottom'],
-                    'high': zone['top'],
-                    'digits': zone['digits'],
-                  });
-                  messenger.showSnackBar(const SnackBar(content: Text('Price alarm set for this zone')));
-                },
-              )
-            : null,
+        trailing: distance == null ? null : Text(distance!, style: Theme.of(context).textTheme.titleSmall),
       ),
     );
   }
