@@ -92,7 +92,8 @@ class AlertCard extends StatelessWidget {
         subtitle: Text(
           '${text(alert['direction'])} · ${text(alert['timeframe'])} · '
           '${price(alert['price'], alert['digits'])}\n'
-          '${when(alert['receivedAt'])}${alert['late'] == true ? ' · late' : ''}',
+          '${when(alert['receivedAt'])}${alert['late'] == true ? ' · late' : ''}'
+          '${alert['local'] == true ? ' · on this phone' : ''}',
         ),
         isThreeLine: true,
         trailing: unread ? const Icon(Icons.circle, size: 10, semanticLabel: 'Unread') : null,

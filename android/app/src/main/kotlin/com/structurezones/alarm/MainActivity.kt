@@ -62,7 +62,17 @@ class MainActivity : FlutterActivity() {
                 "mutedTypes" to store.rules.mutedTypes.toList(),
                 "sound" to soundName(store.sound),
                 "checkedPairs" to store.set("checkedPairs").toList(),
+                // Set by the ringing page; handed to Flutter once.
+                "open" to store.prefs.getString("openChart", null)?.also { store.prefs.edit().remove("openChart").apply() },
             ))
+            "localAlerts" -> result.success(LocalData.alerts(store))
+            "readLocal" -> { LocalData.markRead(store, call.argument<List<String>>("ids")); result.success(null) }
+            "continueDrawing" -> io.execute {
+                val value = try {
+                    LocalData.continueDrawing(call.argument<String>("candles")!!, call.argument<String>("drawings")!!)
+                } catch (e: Exception) { null }
+                runOnUiThread { result.success(value) }
+            }
             "login" -> background { api.login(call.argument<String>("username")!!, call.argument<String>("password")!!); null }
             "logout" -> {
                 MonitorService.shutdown(this)
