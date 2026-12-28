@@ -64,6 +64,7 @@ class MonitorService : Service() {
     private var status = "Starting…"
     private var lastPairsCheck = 0L
     private lateinit var watcher: PriceWatcher
+    private lateinit var confirmations: ConfirmWatcher
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -72,12 +73,14 @@ class MonitorService : Service() {
         store = Store(this)
         api = Api(this)
         Notify.channels(this)
-        watcher = PriceWatcher(this, store) { hits ->
+        val onHit = { hits: List<JSONObject> ->
             if (store.monitoring) {
                 store.addRinging(hits)
                 ring()
             }
         }
+        watcher = PriceWatcher(this, store, onHit)
+        confirmations = ConfirmWatcher(this, store, onHit)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -104,7 +107,7 @@ class MonitorService : Service() {
                 if (store.monitoring) schedule(0)
             }
         }
-        if (store.monitoring) { holdAwake(); armWatchdog(); watcher.start() }
+        if (store.monitoring) { holdAwake(); armWatchdog(); watcher.start(); confirmations.start() }
         return START_STICKY
     }
 
@@ -156,7 +159,13 @@ class MonitorService : Service() {
         val threshold = store.long("enabledAt") + store.long("clockOffset") - 2000
         val fresh = Logic.fresh(raw.map { it.toAlert() }, seen.toSet(), threshold)
         val rules = store.rules
-        val loud = fresh.filter { Logic.shouldRing(it, rules) }.map { byId.getValue(it.alertId) }
+        val loud = fresh.filter { Logic.shouldRing(it, rules) }
+            // The phone may already have rung for this H4 confirmation.
+            .filter {
+                it.type != "CONFIRMATION" || it.timeframe != "H4" ||
+                    LocalData.claimRing(store, "ea", it.symbol, it.direction, it.late)
+            }
+            .map { byId.getValue(it.alertId) }
         if (loud.isNotEmpty()) store.addRinging(loud)
         store.saveList("seen", (seen + fresh.map { it.alertId }).takeLast(3000))
         raw.maxOfOrNull { it.toAlert().receivedAt }?.let {
@@ -213,7 +222,10 @@ class MonitorService : Service() {
     private fun syncZones(pairs: JSONArray) {
         try {
             val zones = JSONObject(api.request("GET", "/api/zones?state=active")).optJSONArray("zones") ?: return
-            if (store.monitoring) PriceAlarms.sync(store, zones, pairs)
+            if (store.monitoring) {
+                PriceAlarms.sync(store, zones, pairs)
+                LocalData.saveZones(store, zones, pairs)
+            }
         } catch (_: Exception) { /* keeps the last saved zones */ }
     }
 
@@ -293,6 +305,7 @@ class MonitorService : Service() {
 
     override fun onDestroy() {
         watcher.stop()
+        confirmations.stop()
         silence()
         worker.shutdownNow()
         if (wakeLock?.isHeld == true) wakeLock?.release()

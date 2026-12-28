@@ -76,7 +76,9 @@ class Store(context: Context) {
     /** Clears the ringing list and queues those alerts to be marked read. */
     @Synchronized fun stopRinging() {
         val ids = ringing().map { it.optString("_id") }.filter { it.isNotEmpty() && it != "test" }
-        saveList("pendingRead", (list("pendingRead") + ids).distinct())
+        val (local, server) = ids.partition { it.startsWith("local-") }
+        LocalData.markRead(this, local)
+        saveList("pendingRead", (list("pendingRead") + server).distinct())
         saveList("ringing", emptyList())
     }
 

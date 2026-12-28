@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONObject
 
 /** Native ringing page so it appears instantly over the lock screen. */
 class RingActivity : Activity() {
@@ -70,8 +71,8 @@ class RingActivity : Activity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         alerts.asReversed().forEach {
             val color = if (it.direction == "bullish") Color.rgb(74, 222, 128) else Color.rgb(248, 113, 113)
-            list.addView(label(it.title(), 30f, color))
-            list.addView(label(it.detail(), 18f))
+            list.addView(label(it.title(), 30f, color).apply { setOnClickListener { _ -> open(it) } })
+            list.addView(label(it.detail(), 18f).apply { setOnClickListener { _ -> open(it) } })
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -83,14 +84,21 @@ class RingActivity : Activity() {
                 MonitorService.send(this@RingActivity, MonitorService.STOP_ALARM)
                 finish()
             })
-            addView(button("Open") { open() })
+            addView(button("Open chart") { open(alerts.last()) })
         }
         setContentView(root)
     }
 
     /** Opens the app; the alarm keeps ringing until Stop. */
-    private fun open() {
+    private fun open(alert: Alert) {
         val go = {
+            if (alert.id != "test") {
+                Store(this).prefs.edit().putString(
+                    "openChart",
+                    JSONObject().put("pairId", alert.pairId).put("symbol", alert.symbol)
+                        .put("type", alert.type).put("timeframe", alert.timeframe).toString(),
+                ).commit()
+            }
             startActivity(Intent(this, MainActivity::class.java))
             finish()
         }

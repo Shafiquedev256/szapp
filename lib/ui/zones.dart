@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import 'chart.dart';
 import 'common.dart';
 
 class ZonesScreen extends StatefulWidget {
@@ -50,16 +51,23 @@ class _ZonesScreenState extends State<ZonesScreen> {
 }
 
 class ZoneCard extends StatelessWidget {
-  const ZoneCard(this.zone, {super.key, this.distance});
+  const ZoneCard(this.zone, {super.key, this.distance, this.pairId, this.symbol});
 
   final Json zone;
-  final String? distance;
+  final String? distance, pairId, symbol;
 
   @override
   Widget build(BuildContext context) {
     final up = isUp(zone['direction']);
     return Card(
       child: ListTile(
+        onTap: () => openChart(
+          context,
+          pairId: pairId ?? text(zone['pairId']),
+          symbol: symbol ?? text(zone['symbol']),
+          tf: text(zone['level']),
+          fitZones: true,
+        ),
         leading: Container(width: 6, height: 48, color: tone(context, up)),
         title: Text('${text(zone['symbol'])}  ${text(zone['level'])} ${text(zone['direction'])}'),
         subtitle: Text(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -64,6 +65,17 @@ class _ShellState extends State<Shell> {
     final next = await Bridge.map('state');
     if (!mounted) return;
     setState(() => state = next);
+    final open = next['open'] as String?;
+    if (open != null && next['signedIn'] == true) {
+      // An alert tapped on the ringing page.
+      final a = jsonDecode(open) as Json;
+      openChart(
+        context,
+        pairId: text(a['pairId']),
+        symbol: text(a['symbol']),
+        tf: a['type'] == 'CONFIRMATION' ? 'M15' : text(a['timeframe']),
+      );
+    }
     if (next['signedIn'] == true && next['setupDone'] != true && !offeredSetup) {
       offeredSetup = true;
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SetupScreen()));

@@ -59,7 +59,7 @@ class PairScreen extends StatelessWidget {
             return [
               Card(child: fields(Map.of(pair)..remove('activeZones'))),
               if (zones.isNotEmpty) Text('Active zones', style: Theme.of(context).textTheme.titleMedium),
-              for (final z in zones) ZoneCard(z),
+              for (final z in zones) ZoneCard(z, pairId: id, symbol: symbol),
               Text('Legs', style: Theme.of(context).textTheme.titleMedium),
               if (legs.isEmpty) const Text('No legs yet.'),
               for (final leg in legs) Card(child: fields(leg)),
