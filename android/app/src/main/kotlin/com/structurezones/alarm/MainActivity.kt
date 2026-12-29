@@ -107,10 +107,10 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "priceState" -> io.execute {
-                val url = PriceAlarms.url(store)
-                val feed = try { PriceAlarms.fetch(url).toString() } catch (e: Exception) { null }
+                val feed = try { CTraderFeed.prices(this).toString() } catch (e: Exception) { null }
                 val value = mapOf(
-                    "url" to url, "feed" to feed, "alarms" to PriceAlarms.json(store),
+                    "configured" to CTraderFeed.configured(store), "feedError" to CTraderFeed.error,
+                    "feed" to feed, "alarms" to PriceAlarms.json(store),
                     "monitoring" to store.monitoring,
                     "dbPairs" to store.set("dbPairs").toList(),
                 )
@@ -118,12 +118,36 @@ class MainActivity : FlutterActivity() {
             }
             "candles" -> background {
                 if (!store.monitoring) throw ApiException(0, "The app is switched off. Turn it on from Home.")
-                PriceAlarms.candles(PriceAlarms.url(store), call.argument<String>("symbol")!!, call.argument<String>("tf")!!)
+                History.get(this).candles(store, call.argument<String>("symbol")!!, call.argument<String>("tf")!!)
             }
-            "savePriceUrl" -> {
-                var url = call.argument<String>("url")!!.trim().trimEnd('/').removeSuffix("/prices")
-                if (url.isNotEmpty() && !url.contains("://")) url = "https://$url"
-                store.prefs.edit().putString("priceUrl", url.ifEmpty { null }).commit()
+            "olderCandles" -> background {
+                History.get(this).read(
+                    call.argument<String>("symbol")!!, call.argument<String>("tf")!!,
+                    call.argument<Number>("before")!!.toLong(),
+                ).toString()
+            }
+            "ctraderState" -> result.success(History.status() + mapOf(
+                "configured" to CTraderFeed.configured(store), "connected" to CTraderFeed.connected,
+                "error" to CTraderFeed.error, "live" to store.prefs.getBoolean("ctLive", false),
+                "login" to store.prefs.getString("ctLogin", ""),
+            ))
+            "saveCtrader" -> {
+                // A blank field keeps the saved value.
+                for (name in listOf("ctClientId", "ctSecret", "ctAccess", "ctRefresh")) {
+                    call.argument<String>(name)?.trim()?.takeIf { it.isNotEmpty() }?.let { store.putSecret(name, it) }
+                }
+                store.prefs.edit().putBoolean("ctLive", call.argument<Boolean>("live") == true)
+                    .putString("ctLogin", call.argument<String>("login")!!.trim()).commit()
+                CTraderFeed.reset()
+                result.success(null)
+            }
+            "downloadHistory" -> {
+                if (store.monitoring) History.download(applicationContext)
+                result.success(null)
+            }
+            "loadShapes" -> result.success(store.prefs.getString("shapes-" + call.argument<String>("symbol"), "[]"))
+            "saveShapes" -> {
+                store.prefs.edit().putString("shapes-" + call.argument<String>("symbol"), call.argument<String>("json")).apply()
                 result.success(null)
             }
             "addPriceAlarm" -> {

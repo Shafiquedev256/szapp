@@ -44,6 +44,7 @@ class MonitorService : Service() {
             val store = Store(c)
             store.monitoring = false
             store.stopRinging()
+            CTraderFeed.close()
             c.getSystemService(AlarmManager::class.java).cancel(watchdog(c))
             c.stopService(Intent(c, MonitorService::class.java))
             Notify.manager(c).cancelAll()

@@ -40,7 +40,7 @@ class ConfirmWatcher(
             val cache = mutableMapOf<String, List<Bar>>()
             fun candles(symbol: String, tf: String) = cache.getOrPut("$symbol|$tf") {
                 LocalData.bars(
-                    JSONObject(PriceAlarms.candles(PriceAlarms.url(store), symbol, tf)).getJSONArray("candles")
+                    JSONObject(History.get(context).candles(store, symbol, tf)).getJSONArray("candles")
                 )
             }
             for (zone in LocalData.zones(store)) {

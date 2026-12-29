@@ -10,6 +10,7 @@ import '../data/bridge.dart';
 import '../data/models.dart';
 import 'chart_painter.dart';
 import 'common.dart';
+import 'draw_tools.dart';
 
 /// Opens the chart for one pair. Without a pair it starts on the first one.
 Future<void> openChart(BuildContext context,
@@ -52,6 +53,143 @@ class _ChartScreenState extends State<ChartScreen> {
   DateTime loadedAt = DateTime(0);
   int request = 0;
   Timer? timer;
+
+  final view = ChartView();
+  List<Shape> shapes = [];
+  String shapesFor = '';
+  ShapeKind? tool;
+  Shape? selected;
+  int? handle; // end being dragged; -1 moves the whole shape
+  Offset down = Offset.zero, last = Offset.zero;
+  bool loadingOlder = false, noOlder = false;
+
+  Future<void> loadShapes() async {
+    final symbol = text(pair['symbol']);
+    if (symbol == shapesFor) return;
+    final raw = await Bridge.call<String>('loadShapes', {'symbol': symbol});
+    if (!mounted || symbol != text(pair['symbol'])) return;
+    shapesFor = symbol;
+    shapes = Shape.decode(raw);
+    selected = null;
+  }
+
+  void saveShapes() => Bridge.call('saveShapes', {'symbol': shapesFor, 'json': Shape.encode(shapes)});
+
+  /// Reads saved history when the user scrolls near the oldest loaded candle.
+  Future<void> loadOlder() async {
+    if (loadingOlder || noOlder || candles.isEmpty || candles.length - offset - visible > 50) return;
+    loadingOlder = true;
+    final mine = request;
+    try {
+      final raw = await Bridge.call<String>(
+          'olderCandles', {'symbol': text(pair['symbol']), 'tf': tf, 'before': candles.first.time});
+      if (!mounted || mine != request) return;
+      final older = [for (final c in (jsonDecode(raw!) as Json)['candles'] as List) Candle.from(c as List)];
+      noOlder = older.isEmpty;
+      setState(() => candles = [...older, ...candles]);
+    } finally {
+      loadingOlder = false;
+    }
+  }
+
+  void gestureStart() {
+    startVisible = visible;
+    last = down;
+    handle = null;
+    if (shapesFor.isEmpty) return;
+    final kind = tool;
+    if (kind != null) {
+      final at = view.anchor(down, view.period);
+      final shape = Shape(kind, at, at);
+      shapes.add(shape);
+      selected = shape;
+      handle = 1;
+    } else if (selected != null) {
+      handle = selected!.hit(view, down);
+    }
+  }
+
+  void gestureUpdate(ScaleUpdateDetails d, double width) => setState(() {
+        final shape = selected;
+        if (handle != null && shape != null) {
+          final now = view.anchor(d.localFocalPoint, view.period);
+          if (handle == 0) shape.a = now;
+          if (handle == 1) shape.b = now;
+          if (handle == -1) {
+            shape.a = view.anchor(view.offsetOf(shape.a) + d.localFocalPoint - last, view.period);
+            shape.b = view.anchor(view.offsetOf(shape.b) + d.localFocalPoint - last, view.period);
+          }
+          last = d.localFocalPoint;
+        } else if (tool == null) {
+          visible = (startVisible / d.horizontalScale.clamp(0.1, 10)).clamp(20.0, 400.0);
+          offset = clampOffset(offset + d.focalPointDelta.dx * visible / width);
+          loadOlder();
+        }
+      });
+
+  void gestureEnd() {
+    if (handle == null) return;
+    setState(() {
+      handle = null;
+      tool = null;
+    });
+    saveShapes();
+  }
+
+  void tap() => setState(() {
+        cross = null;
+        final kind = tool;
+        if (kind != null) {
+          // Two-point tools are drawn by dragging; one-point lines also work with a tap.
+          if (!kind.single || shapesFor.isEmpty) return;
+          final at = view.anchor(down, view.period);
+          selected = Shape(kind, at, at);
+          shapes.add(selected!);
+          tool = null;
+          saveShapes();
+          return;
+        }
+        final found = shapes.reversed.where((s) => s.hit(view, down) != null);
+        selected = found.isEmpty ? null : found.first;
+      });
+
+  Widget toolbar() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final k in ShapeKind.values)
+            IconButton(
+              tooltip: k.title,
+              icon: Icon(k.icon),
+              isSelected: tool == k,
+              onPressed: () => setState(() {
+                tool = tool == k ? null : k;
+                selected = null;
+                cross = null;
+              }),
+            ),
+          if (selected != null) ...[
+            IconButton(
+              tooltip: 'Change colour',
+              icon: Icon(Icons.palette, color: selected!.paintColor),
+              onPressed: () {
+                setState(() => selected!.color = (selected!.color + 1) % Shape.colors.length);
+                saveShapes();
+              },
+            ),
+            IconButton(
+              tooltip: 'Delete drawing',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () {
+                setState(() {
+                  shapes.remove(selected);
+                  selected = null;
+                });
+                saveShapes();
+              },
+            ),
+          ],
+        ]),
+      );
 
   @override
   void initState() {
@@ -111,6 +249,13 @@ class _ChartScreenState extends State<ChartScreen> {
 
       offset = 0;
       cross = null;
+      selected = null;
+      tool = null;
+      noOlder = false;
+      if (nextPair != null) {
+        shapes = [];
+        shapesFor = '';
+      }
       error = null;
       loadedAt = DateTime(0);
       request++;
@@ -150,6 +295,9 @@ class _ChartScreenState extends State<ChartScreen> {
           pair = wanted.first;
         }
       }
+
+      await loadShapes();
+      if (mine != request || !mounted) return;
 
       final age = DateTime.now().difference(loadedAt).inSeconds;
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -275,7 +423,8 @@ class _ChartScreenState extends State<ChartScreen> {
       if (merged != null) marks = jsonDecode(merged) as Json;
     }
 
-    candles = next;
+    // Keeps older candles already scrolled in. Markings above use only the latest window.
+    candles = [...candles.where((c) => next.isNotEmpty && c.time < next.first.time), ...next];
     drawings = marks;
     localMarks = local;
 
@@ -287,15 +436,15 @@ class _ChartScreenState extends State<ChartScreen> {
           child: error == null ? const CircularProgressIndicator() : null,
         )
       : LayoutBuilder(
-          builder: (context, box) => GestureDetector(
-            onScaleStart: (_) => startVisible = visible,
-            onScaleUpdate: (d) => setState(() {
-              visible = (startVisible / d.horizontalScale.clamp(0.1, 10)).clamp(20.0, 400.0);
-              offset = clampOffset(offset + d.focalPointDelta.dx * visible / box.maxWidth);
-            }),
+          builder: (context, box) => Listener(
+            onPointerDown: (e) => down = e.localPosition,
+            child: GestureDetector(
+            onScaleStart: (_) => gestureStart(),
+            onScaleUpdate: (d) => gestureUpdate(d, box.maxWidth),
+            onScaleEnd: (_) => gestureEnd(),
             onLongPressStart: (d) => setState(() => cross = d.localPosition),
             onLongPressMoveUpdate: (d) => setState(() => cross = d.localPosition),
-            onTap: () => setState(() => cross = null),
+            onTap: tap,
             onDoubleTap: fullScreen ? () => setFullScreen(false) : null,
             child: CustomPaint(
               size: Size.infinite,
@@ -312,8 +461,12 @@ class _ChartScreenState extends State<ChartScreen> {
                 up: tone(context, true),
                 down: tone(context, false),
                 ink: Theme.of(context).colorScheme.onSurface,
+                view: view..period = seconds[tf]!,
+                shapes: shapes,
+                selected: selected,
               ),
             ),
+          ),
           ),
         );
 
@@ -378,6 +531,7 @@ class _ChartScreenState extends State<ChartScreen> {
                         ),
                       ],
                     ),
+                    toolbar(),
                     if (localMarks)
                       const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 8),

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
+import 'draw_tools.dart';
 
 class Candle {
   Candle(this.time, this.open, this.high, this.low, this.close);
@@ -41,7 +42,14 @@ class ChartPainter extends CustomPainter {
     required this.up,
     required this.down,
     required this.ink,
+    required this.view,
+    required this.shapes,
+    this.selected,
   });
+
+  final ChartView view;
+  final List<Shape> shapes;
+  final Shape? selected;
 
   final List<Candle> candles;
   final List<Json> zones;
@@ -100,6 +108,13 @@ class ChartPainter extends CustomPainter {
     double y(num p) => (top - p) / (top - bottom) * height;
     double xAt(int time) => x(indexOf(time));
     final digits = pair['digits'];
+    view
+      ..candles = candles
+      ..first = first
+      ..step = step
+      ..top = top
+      ..bottom = bottom
+      ..size = Size(width, height);
     final paint = Paint()..strokeWidth = 1;
 
     void label(String s, Offset at, Color color, {Color? back}) {
@@ -178,6 +193,8 @@ class ChartPainter extends CustomPainter {
       )..layout();
       painter.paint(canvas, Offset(xAt(time) - painter.width * fx, y(t[1] as num) - painter.height * fy));
     }
+
+    paintShapes(canvas, view, shapes, selected, digits);
 
     if (bid != null) {
       canvas.drawLine(Offset(0, y(bid!)), Offset(width, y(bid!)), paint..color = ink.withValues(alpha: 0.6));
