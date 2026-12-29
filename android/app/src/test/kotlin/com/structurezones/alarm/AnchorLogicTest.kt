@@ -25,6 +25,15 @@ class AnchorLogicTest {
         assertEquals(-1, AnchorLogic.origin(bars, 900_000, Structure.UP))
     }
 
+    @Test fun goesAYearBeforeAnOldPointA() {
+        val day = 86_400L
+        val now = 2000 * day
+        assertEquals(1499 * day, AnchorLogic.historyStart(1500 * day, now))
+        assertEquals(135 * day, AnchorLogic.historyStart(500 * day, now))
+        assertEquals(135 * day, AnchorLogic.keepFrom(500 * day, now))
+        assertEquals(905 * day, AnchorLogic.keepFrom(1500 * day, now))
+    }
+
     @Test fun drawsNothingBeforePointACloses() {
         val bars = listOf(Bar(0, 2.0, 3.0, 1.0, 2.0))
         val a = Anchor("X", 0, 1.0, 86400, 3.0)

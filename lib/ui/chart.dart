@@ -56,6 +56,8 @@ class _ChartScreenState extends State<ChartScreen> {
   DateTime loadedAt = DateTime(0);
   int request = 0;
   Timer? timer;
+  StreamSubscription<dynamic>? ticks;
+  String watching = '';
 
   final view = ChartView();
   List<Shape> shapes = [];
@@ -204,8 +206,44 @@ class _ChartScreenState extends State<ChartScreen> {
     );
   }
 
+  /// Listens to every price change of the pair on screen.
+  void watch() {
+    final symbol = text(pair['symbol']);
+    if (symbol == watching) return;
+    watching = symbol;
+    ticks = Bridge.ticks(symbol).listen((event) {
+      if (!mounted || symbol != text(pair['symbol'])) return;
+      final tick = event as List;
+      setState(() => onPrice((tick[0] as num).toDouble(), (tick[1] as num).toInt() ~/ 1000));
+    });
+  }
+
+  void unwatch() {
+    ticks?.cancel();
+    ticks = null;
+    watching = '';
+  }
+
+  /// Moves the forming candle, and opens the next one as soon as its time starts, as MT5 does.
+  void onPrice(double price, int at) {
+    bid = price;
+    if (candles.isEmpty) return;
+    final last = candles.last, length = seconds[tf]!;
+    final passed = (at - last.time) ~/ length;
+    if (passed <= 0) {
+      last.update(price);
+      return;
+    }
+    candles.add(Candle(last.time + passed * length, price, price, price, price));
+    // A scrolled-back view stays where it is.
+    if (offset > 0) offset += 1;
+    // Fetch the closed candle and the new structure in about 10 seconds.
+    loadedAt = drawnAt = DateTime.now().subtract(const Duration(seconds: 50));
+  }
+
   @override
   void dispose() {
+    unwatch();
     timer?.cancel();
     if (fullScreen) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -247,6 +285,7 @@ class _ChartScreenState extends State<ChartScreen> {
       drawnAt = DateTime(0);
 
       if (nextPair != null) {
+        unwatch();
         zones = [];
         bid = null;
       }
@@ -269,7 +308,7 @@ class _ChartScreenState extends State<ChartScreen> {
     tick();
   }
 
-  /// Live price every 2 seconds; history and drawings every 60 or when a new candle is due.
+  /// Every 2 seconds: keeps the feed connected, and reloads history every 60 or when a candle is due.
   Future<void> tick() async {
     if (busy || !mounted) return;
 
@@ -302,6 +341,7 @@ class _ChartScreenState extends State<ChartScreen> {
 
       await loadShapes();
       if (mine != request || !mounted) return;
+      watch();
 
       final age = DateTime.now().difference(loadedAt).inSeconds;
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -340,11 +380,11 @@ class _ChartScreenState extends State<ChartScreen> {
           ? quote['bid']
           : null;
 
-      bid = rawBid is num ? rawBid : null;
-
-      // A due candle is left alone until the server sends the new one.
-      if (bid != null && !due && candles.isNotEmpty) {
-        candles.last.update(bid!.toDouble());
+      // Ticks arrive through watch(); this only fills the first price and clears a lost one.
+      if (rawBid is! num) {
+        bid = null;
+      } else {
+        bid ??= rawBid;
       }
     } catch (e) {
       if (mine == request && mounted) {
@@ -425,6 +465,12 @@ class _ChartScreenState extends State<ChartScreen> {
 
     // Keeps older candles already scrolled in.
     candles = [...candles.where((c) => next.isNotEmpty && c.time < next.first.time), ...next];
+
+    // The download is slightly older than the latest tick.
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (bid != null && candles.isNotEmpty && now < candles.last.time + seconds[tf]!) {
+      candles.last.update(bid!.toDouble());
+    }
 
     error = candles.isEmpty ? 'No candles for this pair.' : null;
   }

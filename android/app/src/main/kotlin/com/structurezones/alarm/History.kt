@@ -91,11 +91,9 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
         }
     }
 
-    /** 3 years, or further back when a point A is older than that. */
-    private fun keepFrom(store: Store): Long = minOf(
-        System.currentTimeMillis() - CTraderLogic.YEARS_MS,
-        Anchors.oldest(store)?.let { (it - 7 * 86_400) * 1000 } ?: Long.MAX_VALUE,
-    )
+    /** 3 years, or 1 year before a point A that is older than that. In milliseconds. */
+    private fun keepFrom(store: Store): Long =
+        AnchorLogic.keepFrom(Anchors.oldest(store), System.currentTimeMillis() / 1000) * 1000
 
     /**
      * Fetches older candles, newest first, until [want] are saved and the history reaches [since] (seconds),

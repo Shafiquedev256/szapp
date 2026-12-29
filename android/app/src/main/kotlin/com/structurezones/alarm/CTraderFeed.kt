@@ -29,6 +29,16 @@ object CTraderFeed {
     private var retryAt = 0L
     @Volatile private var lastUse = 0L
     private var lastHistory = 0L
+    /** The symbol on the open chart, told of every tick: (bid, time in ms). */
+    @Volatile private var watcher: Pair<String, (Double, Long) -> Unit>? = null
+
+    fun watch(symbol: String, onTick: (Double, Long) -> Unit) {
+        watcher = symbol to onTick
+        // Time 0: a saved price must never open a new candle (the market may be closed).
+        idOf(symbol)?.let { id -> bids[id]?.let { onTick(it, 0L) } }
+    }
+
+    fun unwatch() { watcher = null }
 
     init {
         // Heartbeat keeps the socket open; an unused socket is closed to save battery and data.
@@ -91,7 +101,14 @@ object CTraderFeed {
             val box = pending[m.optString("clientMsgId")]
             if (box != null) { box.offer(m); return }
             when (m.optInt("payloadType")) {
-                2131 -> if (body.has("bid")) bids[body.getLong("symbolId")] = CTraderLogic.price(body.getLong("bid"))
+                2131 -> if (body.has("bid")) {
+                    val id = body.getLong("symbolId")
+                    val bid = CTraderLogic.price(body.getLong("bid"))
+                    bids[id] = bid
+                    watcher?.let { (symbol, onTick) ->
+                        if (idOf(symbol) == id) onTick(bid, body.optLong("timestamp", System.currentTimeMillis()))
+                    }
+                }
                 2147, 2148, 2164 -> drop(webSocket, "cTrader ended the session.")
             }
         }
@@ -175,7 +192,7 @@ object CTraderFeed {
     @Synchronized private fun subscribe(ids: List<Long>) {
         val new = ids.filter { it !in subscribed }.distinct()
         if (new.isEmpty()) return
-        call(2127, forAccount().put("symbolId", JSONArray(new)))
+        call(2127, forAccount().put("symbolId", JSONArray(new)).put("subscribeToSpotTimestamp", true))
         subscribed.addAll(new)
     }
 
