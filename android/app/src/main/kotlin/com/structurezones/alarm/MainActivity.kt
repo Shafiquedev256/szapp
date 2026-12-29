@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
@@ -26,6 +27,14 @@ class MainActivity : FlutterActivity() {
         Notify.channels(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sz/native")
             .setMethodCallHandler { call, result -> handle(call, result) }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "sz/prices")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    CTraderFeed.watch(arguments as String) { bid, at -> runOnUiThread { events.success(listOf(bid, at)) } }
+                }
+
+                override fun onCancel(arguments: Any?) = CTraderFeed.unwatch()
+            })
     }
 
     override fun onResume() {

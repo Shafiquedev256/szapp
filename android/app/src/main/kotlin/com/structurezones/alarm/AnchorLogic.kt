@@ -14,6 +14,19 @@ object AnchorLogic {
     private const val BEAR = "#FF6347"
     private const val GRAY = "#808080"
     private const val MAX_LABELS = 300
+    private const val YEAR = 365 * DAY
+
+    private fun beyondThreeYears(aTime: Long, now: Long) = aTime - DAY < now - CTraderLogic.YEARS_MS / 1000
+
+    /**
+     * How far back candles are needed for a point A, in seconds: a day before it, or a full year before it
+     * when 3 years of history do not reach it.
+     */
+    fun historyStart(aTime: Long, now: Long): Long = if (beyondThreeYears(aTime, now)) aTime - YEAR else aTime - DAY
+
+    /** The oldest candle worth keeping: 3 years, or further back for an older point A. */
+    fun keepFrom(oldestA: Long?, now: Long): Long =
+        if (oldestA != null && beyondThreeYears(oldestA, now)) oldestA - YEAR else now - CTraderLogic.YEARS_MS / 1000
 
     /** The reply of /api/ea/pairs: "MSSD1", then id|symbol|aTime|aPrice|bTime|bPrice|createdServer. Null if not that. */
     fun parse(reply: String): List<Anchor>? {

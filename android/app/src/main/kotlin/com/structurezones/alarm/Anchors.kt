@@ -137,7 +137,7 @@ object Anchors {
         if (!store.monitoring) throw ApiException(0, "The app is switched off. Turn it on from Home.")
 
         val history = History.get(context)
-        val since = a.aTime - 86_400
+        val since = AnchorLogic.historyStart(a.aTime, System.currentTimeMillis() / 1000)
         val daily = history.from(store, symbol, "D1", since)
         val dayA = AnchorLogic.day(daily, a.aTime)
             ?: return json(null, "cTrader history does not reach point A.")
