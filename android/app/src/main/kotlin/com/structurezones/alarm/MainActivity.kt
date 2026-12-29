@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val io = Executors.newFixedThreadPool(3)
+    private val structureWork = Executors.newSingleThreadExecutor()
     private var soundResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -67,11 +68,23 @@ class MainActivity : FlutterActivity() {
             ))
             "localAlerts" -> result.success(LocalData.alerts(store))
             "readLocal" -> { LocalData.markRead(store, call.argument<List<String>>("ids")); result.success(null) }
-            "continueDrawing" -> io.execute {
-                val value = try {
-                    LocalData.continueDrawing(call.argument<String>("candles")!!, call.argument<String>("drawings")!!)
-                } catch (e: Exception) { null }
-                runOnUiThread { result.success(value) }
+            // Its own thread: a first history download is long and must not hold up prices.
+            "structure" -> structureWork.execute {
+                try {
+                    val value = Anchors.structure(
+                        applicationContext, call.argument<String>("symbol")!!, call.argument<String>("tf")!!,
+                        call.argument<String>("broker") ?: "", call.argument<Number>("digits")?.toInt() ?: 5,
+                    )
+                    runOnUiThread { result.success(value) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("structure", e.message ?: "Market structure failed.", null) }
+                }
+            }
+            "anchorState" -> result.success(Anchors.state(store))
+            "saveEa" -> background {
+                Anchors.saveSettings(store, call.argument<String>("key")!!, call.argument<String>("broker")!!)
+                if (store.monitoring) Anchors.sync(store, emptyList(), force = true)
+                null
             }
             "login" -> background { api.login(call.argument<String>("username")!!, call.argument<String>("password")!!); null }
             "logout" -> {

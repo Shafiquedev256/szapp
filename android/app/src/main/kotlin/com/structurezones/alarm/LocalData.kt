@@ -61,27 +61,5 @@ object LocalData {
 
     fun seconds(iso: String): Long = parseTime(iso) / 1000
 
-    /** The EA's drawing JSON with the phone's markings added after it. */
-    fun continueDrawing(candles: String, drawings: String): String {
-        val d = JSONObject(drawings)
-        val lines = d.optJSONArray("lines") ?: JSONArray()
-        val texts = d.optJSONArray("texts") ?: JSONArray()
-        val ea = Drawing(
-            (0 until lines.length()).map {
-                val l = lines.getJSONArray(it)
-                Line(l.getLong(0), l.getDouble(1), l.getLong(2), l.getDouble(3), l.getInt(4), l.getString(5))
-            },
-            (0 until texts.length()).map {
-                val t = texts.getJSONArray(it)
-                Label(t.getLong(0), t.getDouble(1), t.getString(2), t.getInt(3), t.getString(4))
-            },
-        )
-        val out = Merge.continueFrom(ea, bars(JSONArray(candles)))
-        return JSONObject()
-            .put("lines", JSONArray(out.lines.map { JSONArray(listOf(it.t1, it.p1, it.t2, it.p2, it.style, it.color)) }))
-            .put("texts", JSONArray(out.labels.map { JSONArray(listOf(it.time, it.price, it.text, it.anchor, it.color)) }))
-            .toString()
-    }
-
     fun now(): String = Instant.now().toString()
 }

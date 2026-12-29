@@ -19,7 +19,7 @@ Future<void> openChart(BuildContext context,
       builder: (_) => ChartScreen(pairId: pairId, symbol: symbol, tf: tf, fitZones: fitZones),
     ));
 
-/// Live candles for a database pair, with everything the EA has drawn on it.
+/// Live candles for a database pair, with its zones and market structure.
 class ChartScreen extends StatefulWidget {
   const ChartScreen({super.key, this.pairId = '', this.symbol = '', this.tf = 'H1', this.fitZones = false});
 
@@ -41,13 +41,16 @@ class _ChartScreenState extends State<ChartScreen> {
   };
 
   List<Json> pairs = [], zones = [];
-  Json pair = {}, drawings = {}, eaDrawings = {};
+  Json pair = {}, drawings = {};
+  String structureNote = '';
+  bool drawing = false;
+  DateTime drawnAt = DateTime(0);
   List<Candle> candles = [];
   num? bid;
   late String tf = seconds.containsKey(widget.tf) ? widget.tf : 'H1';
   String? error;
   late bool fitZones = widget.fitZones;
-  bool busy = false, fullScreen = false, localMarks = false;
+  bool busy = false, fullScreen = false;
   double visible = 80, offset = 0, startVisible = 80;
   Offset? cross;
   DateTime loadedAt = DateTime(0);
@@ -239,8 +242,9 @@ class _ChartScreenState extends State<ChartScreen> {
       tf = nextTf ?? tf;
       candles = [];
       drawings = {};
-      eaDrawings = {};
-      localMarks = false;
+      structureNote = '';
+      drawing = false;
+      drawnAt = DateTime(0);
 
       if (nextPair != null) {
         zones = [];
@@ -312,6 +316,11 @@ class _ChartScreenState extends State<ChartScreen> {
 
       if (mine != request || !mounted) return;
 
+      // Not awaited: live prices keep moving while history downloads.
+      if (!drawing && DateTime.now().difference(drawnAt).inSeconds >= (due ? 10 : 60)) {
+        loadStructure(mine);
+      }
+
       final state = await Bridge.map('priceState');
 
       if (mine != request || !mounted) return;
@@ -349,18 +358,36 @@ class _ChartScreenState extends State<ChartScreen> {
     }
   }
 
-  /// The same 3 minute rule the service uses for "EA offline".
-  bool get eaOffline {
-    final seen = DateTime.tryParse(text(pair['eaLastSeen']));
-    return seen == null || DateTime.now().toUtc().difference(seen.toUtc()).inMinutes >= 3;
+  /// Market structure worked out on the phone from the pair's saved points A and B.
+  Future<void> loadStructure(int mine) async {
+    drawing = true;
+    drawnAt = DateTime.now();
+    if (drawings.isEmpty) setState(() => structureNote = 'Preparing market structure…');
+    try {
+      final raw = await Bridge.call<String>('structure', {
+        'symbol': text(pair['symbol']),
+        'tf': tf,
+        'broker': text(pair['broker']),
+        'digits': pair['digits'],
+      });
+      if (mine != request || !mounted) return;
+      final result = jsonDecode(raw!) as Json;
+      setState(() {
+        drawings = result;
+        structureNote = text(result['note']);
+      });
+    } catch (e) {
+      if (mine == request && mounted) setState(() => structureNote = errorText(e));
+    } finally {
+      if (mine == request) drawing = false;
+    }
   }
 
   Future<void> load(int mine) async {
     final id = text(pair['_id']);
-    var serverDown = false;
 
-    // Drawings first, so they still load if the price server is down.
-    // If our server is down, the last zones and drawings stay.
+    // Zones first, so they still load if the price server is down.
+    // If our server is down, the last zones stay.
     try {
       final fresh = await Api.pairs();
 
@@ -377,15 +404,7 @@ class _ChartScreenState extends State<ChartScreen> {
       if (mine != request || !mounted) return;
 
       zones = drawn;
-
-      final marks = await Api.drawings(id, tf);
-
-      if (mine != request || !mounted) return;
-
-      eaDrawings = marks;
-    } catch (_) {
-      serverDown = true;
-    }
+    } catch (_) {}
 
     if (mine != request || !mounted) return;
 
@@ -404,29 +423,8 @@ class _ChartScreenState extends State<ChartScreen> {
         Candle.from(c as List),
     ];
 
-    var marks = eaDrawings;
-    final local = serverDown || eaOffline;
-
-    // Worked out on the phone and never uploaded; the EA's own drawings take over when it is back.
-    if (local) {
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final merged = await Bridge.call<String>('continueDrawing', {
-        'candles': jsonEncode([
-          for (final c in next)
-            if (c.time + seconds[tf]! <= now) [c.time, c.open, c.high, c.low, c.close],
-        ]),
-        'drawings': jsonEncode(eaDrawings),
-      });
-
-      if (mine != request || !mounted) return;
-
-      if (merged != null) marks = jsonDecode(merged) as Json;
-    }
-
-    // Keeps older candles already scrolled in. Markings above use only the latest window.
+    // Keeps older candles already scrolled in.
     candles = [...candles.where((c) => next.isNotEmpty && c.time < next.first.time), ...next];
-    drawings = marks;
-    localMarks = local;
 
     error = candles.isEmpty ? 'No candles for this pair.' : null;
   }
@@ -532,10 +530,10 @@ class _ChartScreenState extends State<ChartScreen> {
                       ],
                     ),
                     toolbar(),
-                    if (localMarks)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('EA offline: newer markings are calculated on this phone.'),
+                    if (structureNote.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(structureNote),
                       ),
                     if (error != null)
                       Padding(

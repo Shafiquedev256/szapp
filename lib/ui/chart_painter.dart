@@ -27,7 +27,7 @@ int? _seconds(Object? iso) {
   return t == null ? null : t.millisecondsSinceEpoch ~/ 1000;
 }
 
-/// Candles, zones, and the lines and labels exactly as the EA drew them.
+/// Candles, zones, and market structure drawn the way the EA draws it.
 class ChartPainter extends CustomPainter {
   ChartPainter({
     required this.candles,
