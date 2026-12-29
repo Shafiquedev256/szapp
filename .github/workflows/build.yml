@@ -1,0 +1,84 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the four signing secrets first (see README)."; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Minutes since 1970: always rises, even in a new repository, so Android accepts it as an update.
+      - run: flutter build apk --release --build-number=$(( $(date +%s) / 60 )) --build-name=1.0.${{ github.run_number }}
+
+      # A different signing key would force an uninstall, so the build stops if the key changes.
+      - name: Check the signing key
+        run: |
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
+            | grep -m1 'certificate SHA-256' | awk '{print $NF}' > "$RUNNER_TEMP/cert.txt"
+          test -s "$RUNNER_TEMP/cert.txt"
+          echo "Signing key SHA-256: $(cat "$RUNNER_TEMP/cert.txt")"
+          if [ -f signing-cert.sha256 ]; then
+            diff signing-cert.sha256 "$RUNNER_TEMP/cert.txt" || {
+              echo "::error::The signing key changed. Restore the original four signing secrets."; exit 1; }
+          fi
+
+      - name: Alarm rule tests
+        working-directory: android
+        run: ./gradlew :app:testReleaseUnitTest
+
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "sz-alarm-1.0.${{ github.run_number }}.apk"
+          gh release create "v1.0.${{ github.run_number }}" sz-alarm-*.apk \
+            --title "Build ${{ github.run_number }}" --notes "Commit $GITHUB_SHA" --target "$GITHUB_SHA"
+
+      - name: Save pubspec.lock and the signing fingerprint on the first build
+        if: github.ref == 'refs/heads/main'
+        run: |
+          [ -f signing-cert.sha256 ] || cp "$RUNNER_TEMP/cert.txt" signing-cert.sha256
+          git add pubspec.lock signing-cert.sha256
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Record build files"
+            git push
+          fi
