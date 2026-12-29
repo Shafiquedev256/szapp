@@ -42,3 +42,10 @@ optimisation exemption and autostart. Turn alarm volume up, then use Settings > 
 - [ ] Reboot, unlock, real alert
 - [ ] Switch off: no checks, no ringing (also after reboot)
 - [ ] Second build installs as an update
+
+## Market structure
+In Settings > Starting points, enter the EA API key and the MT5 server name. Points A and B are saved on
+the phone. Structure is calculated from cTrader candles and drawn only for pairs that have them.
+
+## Updates
+Install a new APK over the old one. Keep the same four signing secrets and never uninstall first.

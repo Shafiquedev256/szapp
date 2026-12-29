@@ -80,7 +80,7 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
 
     /** Fetches from the newest saved candle up to now, oldest first. */
     private fun update(store: Store, symbol: String, tf: String) {
-        val cutoff = System.currentTimeMillis() - CTraderLogic.YEARS_MS
+        val cutoff = keepFrom(store)
         writableDatabase.execSQL("DELETE FROM bars WHERE symbol=? AND tf=? AND t<?", arrayOf<Any>(symbol, tf, cutoff / 1000))
         var from = (number("SELECT MAX(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: return) * 1000
         val now = System.currentTimeMillis()
@@ -91,13 +91,23 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
         }
     }
 
-    /** Fetches older candles, newest first, until [want] are saved, 3 years are reached or the broker has no more. */
-    private fun backfill(store: Store, symbol: String, tf: String, want: Int) {
-        val cutoff = System.currentTimeMillis() - CTraderLogic.YEARS_MS
+    /** 3 years, or further back when a point A is older than that. */
+    private fun keepFrom(store: Store): Long = minOf(
+        System.currentTimeMillis() - CTraderLogic.YEARS_MS,
+        Anchors.oldest(store)?.let { (it - 7 * 86_400) * 1000 } ?: Long.MAX_VALUE,
+    )
+
+    /**
+     * Fetches older candles, newest first, until [want] are saved and the history reaches [since] (seconds),
+     * or the broker has no more.
+     */
+    private fun backfill(store: Store, symbol: String, tf: String, want: Int, since: Long = Long.MAX_VALUE) {
+        val cutoff = keepFrom(store)
         var to = number("SELECT MIN(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf)?.times(1000) ?: System.currentTimeMillis()
         var empty = 0
         while (to > cutoff && empty < 3 && store.monitoring &&
-            (number("SELECT COUNT(*) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: 0) < want
+            ((number("SELECT COUNT(*) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: 0) < want ||
+                (number("SELECT MIN(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: Long.MAX_VALUE) > since)
         ) {
             val from = maxOf(to - CTraderLogic.chunkMs(tf), cutoff)
             val bars = CTraderFeed.trendbars(store, symbol, tf, from, to)
@@ -119,6 +129,20 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
         }
         out.reverse()
         return JSONObject().put("candles", JSONArray(out))
+    }
+
+    /** Every candle from [since] (seconds) to now, brought up to date first. */
+    fun from(store: Store, symbol: String, tf: String, since: Long): List<Bar> {
+        update(store, symbol, tf)
+        backfill(store, symbol, tf, WINDOW, since)
+        val out = ArrayList<Bar>()
+        readableDatabase.rawQuery(
+            "SELECT t,o,h,l,c FROM bars WHERE symbol=? AND tf=? AND t>=$since ORDER BY t",
+            arrayOf(symbol, tf),
+        ).use {
+            while (it.moveToNext()) out.add(Bar(it.getLong(0), it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getDouble(4)))
+        }
+        return out
     }
 
     /** Latest candles, brought up to date first. */

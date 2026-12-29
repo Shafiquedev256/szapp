@@ -1,8 +1,8 @@
 package com.structurezones.alarm
 
 /**
- * The EA's market structure (MSSD_Scanner.mq5 v3.00), ported so the phone can carry on while the EA is
- * offline. Pure code (no Android imports). Results are never sent to the server.
+ * The EA's market structure (MSSD_Scanner.mq5 v3.00). Pure code (no Android imports).
+ * Results are never sent to the server.
  *
  * A swing high is confirmed when a wick breaks the last fractal low before it (CHoCH).
  * BOS / MSS need a candle close. Downtrends are the mirror (signed price space: price * dir).
@@ -23,7 +23,10 @@ object Structure {
     private fun sHigh(b: Bar, d: Int) = if (d == UP) b.high else -b.low
     private fun sLow(b: Bar, d: Int) = if (d == UP) b.low else -b.high
 
-    /** The phone has no point A, so it starts from the extreme of the oldest candles it was given. */
+    /**
+     * For the zone confirmation only, which has no point A: starts from the extreme of the oldest candles.
+     * The chart never uses this.
+     */
     fun run(bars: List<Bar>): Marks {
         if (bars.size < 3) return Marks(emptyList(), emptyList(), UP, -1, -1)
         val head = bars.subList(0, minOf(50, bars.size))
@@ -32,6 +35,7 @@ object Structure {
         return if (low <= high) run(bars, low, UP) else run(bars, high, DOWN)
     }
 
+    /** [origin] is the candle that made point A. Pass closed candles only. */
     fun run(bars: List<Bar>, origin: Int, startDir: Int): Marks = Engine(bars, origin, startDir).run()
 
     private class Engine(private val bars: List<Bar>, private val origin: Int, startDir: Int) {

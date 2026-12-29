@@ -43,7 +43,21 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }}
+      # Minutes since 1970: always rises, even in a new repository, so Android accepts it as an update.
+      - run: flutter build apk --release --build-number=$(( $(date +%s) / 60 )) --build-name=1.0.${{ github.run_number }}
+
+      # A different signing key would force an uninstall, so the build stops if the key changes.
+      - name: Check the signing key
+        run: |
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
+            | grep -m1 'certificate SHA-256' | awk '{print $NF}' > "$RUNNER_TEMP/cert.txt"
+          test -s "$RUNNER_TEMP/cert.txt"
+          echo "Signing key SHA-256: $(cat "$RUNNER_TEMP/cert.txt")"
+          if [ -f signing-cert.sha256 ]; then
+            diff signing-cert.sha256 "$RUNNER_TEMP/cert.txt" || {
+              echo "::error::The signing key changed. Restore the original four signing secrets."; exit 1; }
+          fi
 
       - name: Alarm rule tests
         working-directory: android
@@ -57,13 +71,14 @@ jobs:
           gh release create "v1.0.${{ github.run_number }}" sz-alarm-*.apk \
             --title "Build ${{ github.run_number }}" --notes "Commit $GITHUB_SHA" --target "$GITHUB_SHA"
 
-      - name: Save pubspec.lock on the first build
+      - name: Save pubspec.lock and the signing fingerprint on the first build
         if: github.ref == 'refs/heads/main'
         run: |
-          if [ -z "$(git ls-files pubspec.lock)" ]; then
+          [ -f signing-cert.sha256 ] || cp "$RUNNER_TEMP/cert.txt" signing-cert.sha256
+          git add pubspec.lock signing-cert.sha256
+          if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pubspec.lock
-            git commit -m "Add pubspec.lock"
+            git commit -m "Record build files"
             git push
           fi

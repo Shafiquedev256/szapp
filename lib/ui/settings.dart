@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/api.dart';
 import '../data/bridge.dart';
 import '../data/models.dart';
+import 'anchors.dart';
 import 'setup.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -85,6 +86,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               for (final p in snap.data!) toggleMuted('mutedPairs', text(p['_id']), text(p['symbol'])),
             ]);
           },
+        ),
+        heading('Market structure'),
+        ListTile(
+          title: const Text('Starting points'),
+          subtitle: const Text('EA API key and saved points A and B'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AnchorsScreen())),
         ),
         heading('Phone and account'),
         ListTile(
