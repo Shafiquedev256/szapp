@@ -83,7 +83,7 @@ class MainActivity : FlutterActivity() {
             "anchorState" -> result.success(Anchors.state(store))
             "saveEa" -> background {
                 Anchors.saveSettings(store, call.argument<String>("key")!!, call.argument<String>("broker")!!)
-                if (store.monitoring) Anchors.sync(store, emptyList(), force = true)
+                if (store.monitoring) Anchors.sync(applicationContext, store, emptyList(), force = true)
                 null
             }
             "login" -> background { api.login(call.argument<String>("username")!!, call.argument<String>("password")!!); null }
