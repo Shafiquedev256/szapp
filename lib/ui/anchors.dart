@@ -4,7 +4,7 @@ import '../data/bridge.dart';
 import '../data/models.dart';
 import 'common.dart';
 
-/// The EA API key, the MT5 server name and the starting points saved on this phone.
+/// The EA API key and the starting points saved on this phone.
 class AnchorsScreen extends StatefulWidget {
   const AnchorsScreen({super.key});
 
@@ -75,15 +75,19 @@ class _AnchorsScreenState extends State<AnchorsScreen> {
             labelText: state['hasKey'] == true ? 'EA API key (saved; blank keeps it)' : 'EA API key',
           ),
         ),
-        TextField(
-          controller: broker,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(labelText: 'MT5 server name (as shown in MT5 accounts)'),
-        ),
+        // Only asked for when the server's pair list does not say which MT5 server it is.
+        if (state['needsBroker'] == true || broker.text.isNotEmpty)
+          TextField(
+            controller: broker,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(labelText: 'MT5 server name (as shown in MT5 accounts)'),
+          ),
         const SizedBox(height: 12),
         FilledButton(onPressed: saving ? null : save, child: const Text('Save and fetch')),
         if (problem.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(problem)),
+        if (state['monitoring'] == false)
+          const Text('Monitoring is off. Turn it on from Home to fetch the starting points.'),
         const SizedBox(height: 16),
         Text('${saved.length} saved on this phone.'),
         for (final a in saved)

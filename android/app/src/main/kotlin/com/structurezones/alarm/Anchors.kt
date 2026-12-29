@@ -15,6 +15,7 @@ object Anchors {
     private const val KEY = "anchors" // {broker: [[symbol, aTime, aPrice, bTime, bPrice]]}
     private var syncedAt = 0L
     @Volatile private var error = ""
+    @Volatile private var needsBroker = false
 
     private fun saved(store: Store) = JSONObject(store.prefs.getString(KEY, "{}")!!)
 
@@ -39,11 +40,21 @@ object Anchors {
     }
 
     /** Refreshes the saved copy, at most once a minute. On any failure the saved copy stays. */
-    @Synchronized fun sync(store: Store, brokers: List<String>, force: Boolean = false) {
+    @Synchronized fun sync(context: Context, store: Store, brokers: List<String>, force: Boolean = false) {
         val key = store.secret("eaKey") ?: return
         val now = System.currentTimeMillis()
         if (!force && now - syncedAt < 60_000) return
-        val wanted = (brokers + store.prefs.getString("eaBroker", "")!!).filter { it.isNotBlank() }.distinct()
+        var wanted = (brokers + store.prefs.getString("eaBroker", "")!! + saved(store).keys().asSequence().toList())
+            .filter { it.isNotBlank() }.distinct()
+        if (wanted.isEmpty()) {
+            wanted = try {
+                discover(context)
+            } catch (e: Exception) {
+                error = e.message ?: "Can't reach the server."
+                return
+            }
+        }
+        needsBroker = wanted.isEmpty()
         if (wanted.isEmpty()) return
         syncedAt = now
         for (broker in wanted) {
@@ -59,6 +70,22 @@ object Anchors {
                 error = e.message ?: "Can't reach the server."
             }
         }
+    }
+
+    /** The MT5 server name the EA saved with each pair, read from the signed-in pair list. */
+    private fun discover(context: Context): List<String> {
+        val api = Api(context)
+        fun broker(o: JSONObject?) = o?.takeIf { !it.isNull("broker") }?.optString("broker")?.takeIf { it.isNotBlank() }
+        val pairs = JSONObject(api.request("GET", "/api/pairs")).optJSONArray("pairs") ?: return emptyList()
+        val list = (0 until pairs.length()).map { pairs.getJSONObject(it) }
+        val found = list.mapNotNull { broker(it) }.distinct()
+        if (found.isNotEmpty()) return found
+        // The list may be a summary: look at the pairs one by one until one names it.
+        for (p in list) {
+            val one = JSONObject(api.request("GET", "/api/pairs/${URLEncoder.encode(p.optString("_id"), "UTF-8")}"))
+            broker(one.optJSONObject("pair"))?.let { return listOf(it) }
+        }
+        return emptyList()
     }
 
     private fun fetch(key: String, broker: String): List<Anchor> {
@@ -82,6 +109,8 @@ object Anchors {
     fun state(store: Store): Map<String, Any> = mapOf(
         "hasKey" to (store.secret("eaKey") != null),
         "broker" to store.prefs.getString("eaBroker", "")!!,
+        "needsBroker" to needsBroker,
+        "monitoring" to store.monitoring,
         "error" to error,
         "saved" to all(store).map { (broker, a) ->
             mapOf(
@@ -94,15 +123,14 @@ object Anchors {
     /** The drawing for one pair and timeframe: {lines, texts, note}. Empty without starting points. */
     fun structure(context: Context, symbol: String, tf: String, broker: String, digits: Int): String {
         val store = Store(context)
-        if (store.monitoring) sync(store, listOf(broker))
+        if (store.monitoring) sync(context, store, listOf(broker))
         val a = all(store).firstOrNull { it.second.symbol == symbol && (broker.isBlank() || it.first == broker) }?.second
             ?: return json(
                 null,
                 when {
                     store.secret("eaKey") == null -> "Add your EA API key in Settings > Starting points."
                     error.isNotEmpty() -> "Starting points not loaded: $error"
-                    broker.isBlank() && store.prefs.getString("eaBroker", "")!!.isBlank() ->
-                        "Enter your MT5 server name in Settings > Starting points."
+                    needsBroker -> "Enter your MT5 server name in Settings > Starting points."
                     else -> "No starting points for this pair, so no market structure is drawn."
                 },
             )

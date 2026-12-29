@@ -209,7 +209,7 @@ class MonitorService : Service() {
             val pairs = JSONObject(api.request("GET", "/api/pairs")).optJSONArray("pairs") ?: return
             syncZones(pairs)
             try {
-                Anchors.sync(store, (0 until pairs.length()).map { pairs.getJSONObject(it).optString("broker") })
+                Anchors.sync(this, store, (0 until pairs.length()).map { pairs.getJSONObject(it).optString("broker") })
             } catch (_: Exception) { /* keeps the saved starting points */ }
             val stale = (0 until pairs.length()).map { pairs.getJSONObject(it) }
                 .filter { serverNow() - parseTime(it.optString("eaLastSeen")) > Logic.EA_STALE_MS }
