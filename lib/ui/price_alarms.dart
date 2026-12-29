@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/bridge.dart';
 import '../data/models.dart';
 import 'common.dart';
+import 'ctrader.dart';
 
 class PriceAlarmsScreen extends StatefulWidget {
   const PriceAlarmsScreen({super.key});
@@ -43,30 +44,8 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
     }
   }
 
-  Future<String?> ask(String title, String hint, {String initial = ''}) {
-    var value = initial;
-    return showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextFormField(
-          initialValue: initial,
-          autofocus: true,
-          decoration: InputDecoration(hintText: hint),
-          onChanged: (v) => value = v,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, value.trim()), child: const Text('Save')),
-        ],
-      ),
-    );
-  }
-
-  Future<void> editUrl() async {
-    final url = await ask('Price server URL', 'https://your-url', initial: text(data['url']));
-    if (url == null) return;
-    await Bridge.call('savePriceUrl', {'url': url});
+  Future<void> setUp() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CTraderScreen()));
     await refresh();
   }
 
@@ -135,11 +114,11 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
     final watched = {
       for (final s in List<String>.from(data['dbPairs'] as List? ?? [])) quoteKey(prices.keys, s),
     };
-    final status = text(data['url']).isEmpty
-        ? 'Tap to add your price server URL.'
+    final status = data['configured'] != true
+        ? 'Tap to add your cTrader keys.'
         : feed['connected'] == true
             ? 'Live from cTrader'
-            : 'Not connected. Tap to check the URL.';
+            : 'Not connected. ${text(data['feedError'])}';
     return Scaffold(
       appBar: AppBar(title: const Text('Price alarms')),
       body: ListView(padding: const EdgeInsets.all(12), children: [
@@ -147,7 +126,7 @@ class _PriceAlarmsScreenState extends State<PriceAlarmsScreen> {
           leading: Icon(Icons.circle, size: 12, color: tone(context, feed['connected'] == true)),
           title: Text(status),
           trailing: const Icon(Icons.edit),
-          onTap: editUrl,
+          onTap: setUp,
         ),
         if (data['monitoring'] != true) const Text('Turn monitoring on from Home, or alarms will not ring.'),
         Text('My alarms', style: heading),

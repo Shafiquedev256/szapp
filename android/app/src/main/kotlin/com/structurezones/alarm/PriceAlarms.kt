@@ -2,19 +2,12 @@ package com.structurezones.alarm
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.time.Instant
 import java.util.UUID
 
 /** Price alarms saved on the phone. One lock for the app screens and the service. */
 object PriceAlarms {
     private const val KEY = "priceAlarms"
-    private const val DEFAULT_URL = "https://p01--serene-play--yfwx7xlr75sk.code.run"
-
-    /** The URL typed in the app wins; otherwise the built-in price server. */
-    fun url(s: Store): String = s.prefs.getString("priceUrl", null) ?: DEFAULT_URL
 
     private fun read(s: Store): MutableList<JSONObject> {
         val a = JSONArray(s.prefs.getString(KEY, "[]"))
@@ -113,24 +106,5 @@ object PriceAlarms {
         }
         if (changed) write(s, list)
         return hits
-    }
-
-    fun fetch(url: String): JSONObject = get("$url/prices")
-
-    fun candles(url: String, symbol: String, tf: String): String =
-        get("$url/candles?symbol=${URLEncoder.encode(symbol, "UTF-8")}&tf=$tf").toString()
-
-    /** Reads JSON from the price server. */
-    private fun get(address: String): JSONObject {
-        val c = URL(address).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 8_000
-            c.readTimeout = 8_000
-            c.useCaches = false
-            if (c.responseCode != 200) throw ApiException(c.responseCode, "Price server error ${c.responseCode}")
-            return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            c.disconnect()
-        }
     }
 }

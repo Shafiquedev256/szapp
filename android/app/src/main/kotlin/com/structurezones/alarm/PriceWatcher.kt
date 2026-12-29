@@ -31,13 +31,12 @@ class PriceWatcher(
 
     private fun tick() {
         try {
-            val url = PriceAlarms.url(store)
             // No alarm armed means no requests, which saves data and battery
             if (!store.monitoring || !PriceAlarms.anyOn(store)) {
                 failingSince = 0
                 return
             }
-            val feed = PriceAlarms.fetch(url)
+            val feed = CTraderFeed.prices(context)
             if (!feed.optBoolean("connected")) throw IllegalStateException("cTrader disconnected")
             failingSince = 0
             Notify.manager(context).cancel(Notify.PRICE_ID)
