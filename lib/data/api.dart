@@ -35,4 +35,11 @@ class Api {
     final query = Uri(queryParameters: filters).query;
     return jsonList((await _send('GET', '/api/zones?$query'))['zones']);
   }
+
+  static Future<void> addZone(Json zone) => _send('POST', '/api/zones', zone);
+
+  static Future<void> updateZone(String id, Json changes) =>
+      _send('PATCH', '/api/zones/${Uri.encodeComponent(id)}', changes);
+
+  static Future<void> deleteZone(String id) => _send('DELETE', '/api/zones/${Uri.encodeComponent(id)}');
 }

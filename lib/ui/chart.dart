@@ -1,6 +1,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ import 'common.dart';
 import 'draw_tools.dart';
 import 'volume_profile_layer.dart';
 import 'volume_profile_sheet.dart';
+import 'zone_editor.dart';
 
 /// Opens the chart for one pair. Without a pair it starts on the first one.
 Future<void> openChart(BuildContext context,
@@ -71,6 +73,7 @@ class _ChartScreenState extends State<ChartScreen> {
   Shape? selected;
   int? handle; // end being dragged; -1 moves the whole shape
   Offset down = Offset.zero, last = Offset.zero;
+  bool creating = false; // a new position is being dragged out
   bool loadingOlder = false, noOlder = false;
 
   Future<void> loadShapes() async {
@@ -134,11 +137,14 @@ class _ChartScreenState extends State<ChartScreen> {
     startVisible = visible;
     last = down;
     handle = null;
+    creating = false;
     if (shapesFor.isEmpty) return;
     final kind = tool;
     if (kind != null) {
       final at = view.anchor(down, view.period);
       final shape = Shape(kind, at, at, 0, view.period);
+      if (kind.position) shape.stop = at.price;
+      creating = kind.position;
       shapes.add(shape);
       selected = shape;
       handle = 1;
@@ -151,6 +157,18 @@ class _ChartScreenState extends State<ChartScreen> {
         final shape = selected;
         if (handle != null && shape != null) {
           final now = view.anchor(d.localFocalPoint, view.period);
+          if (shape.kind.position) {
+            final gap = (view.top - view.bottom) * 0.005;
+            if (handle == -1) {
+              shape.move(view, d.localFocalPoint - last, view.period);
+            } else if (creating) {
+              shape.dragNew(now, view.period, gap);
+            } else {
+              shape.dragPosition(handle!, now, view.period, gap);
+            }
+            last = d.localFocalPoint;
+            return;
+          }
           if (handle == 0) shape.a = now;
           if (handle == 1) shape.b = now;
           if (handle == -1) {
@@ -168,6 +186,11 @@ class _ChartScreenState extends State<ChartScreen> {
   void gestureEnd() {
     if (handle == null) return;
     final shape = selected;
+    // A sideways drag gives no target distance: use the default size instead.
+    if (creating && shape != null && shape.a.price == shape.b.price) {
+      shape.defaults(view.period, (view.top - view.bottom) * 0.08);
+    }
+    creating = false;
     if (shape != null && shape.kind == ShapeKind.volumeRange) {
       // Only an edited end takes the length of this timeframe's candles.
       final movedEnd = handle == -1 ||
@@ -188,9 +211,10 @@ class _ChartScreenState extends State<ChartScreen> {
         final kind = tool;
         if (kind != null) {
           // Two-point tools are drawn by dragging; one-point lines also work with a tap.
-          if (!kind.single || shapesFor.isEmpty) return;
+          if (!(kind.single || kind.position) || shapesFor.isEmpty || candles.isEmpty) return;
           final at = view.anchor(down, view.period);
           selected = Shape(kind, at, at);
+          if (kind.position) selected!.defaults(view.period, (view.top - view.bottom) * 0.08);
           shapes.add(selected!);
           tool = null;
           saveShapes();
@@ -223,6 +247,13 @@ class _ChartScreenState extends State<ChartScreen> {
                 icon: const Icon(Icons.tune),
                 onPressed: openProfileSettings,
               ),
+            if (selected!.kind == ShapeKind.rectangle)
+              IconButton(
+                tooltip: 'Save as zone',
+                icon: const Icon(Icons.add_box_outlined),
+                onPressed: () => saveAsZone(selected!),
+              ),
+            if (!selected!.kind.position)
             IconButton(
               tooltip: 'Change colour',
               icon: Icon(Icons.palette, color: selected!.paintColor),
@@ -245,6 +276,27 @@ class _ChartScreenState extends State<ChartScreen> {
           ],
         ]),
       );
+
+  Future<void> saveAsZone(Shape box) async {
+    final high = max(box.a.price, box.b.price), low = min(box.a.price, box.b.price);
+    final saved = await showZoneEditor(
+      context,
+      pairId: text(pair['_id']),
+      level: tf,
+      // A box under the price is usually demand, above it supply.
+      direction: (bid ?? candles.last.close) >= (high + low) / 2 ? 'demand' : 'supply',
+      top: high,
+      bottom: low,
+      time: min(box.a.time, box.b.time),
+    );
+    if (!saved || !mounted) return;
+    setState(() {
+      shapes.remove(box);
+      selected = null;
+    });
+    saveShapes();
+    loadedAt = DateTime(0); // the next tick draws the new zone
+  }
 
   @override
   void initState() {

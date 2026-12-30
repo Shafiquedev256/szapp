@@ -25,6 +25,8 @@ class _CTraderScreenState extends State<CTraderScreen> {
   final input = {for (final k in fields.keys) k: TextEditingController()};
   Json state = {};
   bool live = false, loaded = false;
+  String pair = ''; // empty means every pair
+  int years = 3;
   Timer? timer;
 
   @override
@@ -65,6 +67,8 @@ class _CTraderScreenState extends State<CTraderScreen> {
     await refresh();
   }
 
+  List<String> get pairs => List<String>.from(state['pairs'] as List? ?? []);
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('cTrader')),
@@ -82,11 +86,43 @@ class _CTraderScreenState extends State<CTraderScreen> {
           SwitchListTile(title: const Text('Live account'), value: live, onChanged: (v) => setState(() => live = v)),
           FilledButton(onPressed: save, child: const Text('Save and connect')),
           const SizedBox(height: 24),
-          const Text('History: up to 3 years for your pairs. Use Wi-Fi and keep monitoring on.'),
+          Text('Download history', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text('Use Wi-Fi and keep monitoring on. More years take longer and use more storage.'),
+          Row(children: [
+            const Text('Pair'),
+            const SizedBox(width: 16),
+            Expanded(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: pairs.contains(pair) ? pair : '',
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('All pairs')),
+                  for (final p in pairs) DropdownMenuItem(value: p, child: Text(p)),
+                ],
+                onChanged: (v) => setState(() => pair = v ?? ''),
+              ),
+            ),
+            const SizedBox(width: 24),
+            DropdownButton<int>(
+              value: years,
+              items: [
+                for (var y = 1; y <= 10; y++)
+                  DropdownMenuItem(value: y, child: Text(y == 1 ? '1 year' : '$y years')),
+              ],
+              onChanged: (v) => setState(() => years = v ?? years),
+            ),
+          ]),
+          if (state['monitoring'] != true) const Text('Turn monitoring on from Home to download.'),
           if (text(state['progress']).isNotEmpty) Text(text(state['progress'])),
           OutlinedButton(
-            onPressed: state['running'] == true ? null : () => Bridge.call('downloadHistory').then((_) => refresh()),
-            child: const Text('Download history'),
+            onPressed: state['running'] == true || state['monitoring'] != true
+                ? null
+                : () => Bridge.call('downloadHistory', {
+                      'symbol': pairs.contains(pair) ? pair : '',
+                      'years': years,
+                    }).then((_) => refresh()),
+            child: Text(state['running'] == true ? 'Downloading…' : 'Download'),
           ),
         ]),
       );

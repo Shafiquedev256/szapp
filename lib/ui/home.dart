@@ -76,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return [
       for (final (z, pips) in rows)
         ZoneCard(z,
+            onChanged: reload,
             distance: pips == null
                 ? 'No live price'
                 : pips == 0

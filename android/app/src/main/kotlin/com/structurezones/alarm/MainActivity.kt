@@ -166,6 +166,8 @@ class MainActivity : FlutterActivity() {
                 "configured" to CTraderFeed.configured(store), "connected" to CTraderFeed.connected,
                 "error" to CTraderFeed.error, "live" to store.prefs.getBoolean("ctLive", false),
                 "login" to store.prefs.getString("ctLogin", ""),
+                "monitoring" to store.monitoring,
+                "pairs" to store.set("dbPairs").sorted(),
             ))
             "saveCtrader" -> {
                 // A blank field keeps the saved value.
@@ -178,7 +180,12 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "downloadHistory" -> {
-                if (store.monitoring) History.download(applicationContext)
+                if (store.monitoring) {
+                    History.download(
+                        applicationContext, call.argument<String>("symbol") ?: "",
+                        call.argument<Int>("years") ?: 3,
+                    )
+                }
                 result.success(null)
             }
             "loadShapes" -> result.success(store.prefs.getString("shapes-" + call.argument<String>("symbol"), "[]"))
