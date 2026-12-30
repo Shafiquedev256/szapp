@@ -1,6 +1,7 @@
 package com.structurezones.alarm
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
@@ -115,6 +116,10 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
         }
     }
 
+    /** One saved candle as [seconds, open, high, low, close, tickVolume]. */
+    private fun row(c: Cursor) = JSONArray().put(c.getLong(0)).put(c.getDouble(1)).put(c.getDouble(2))
+        .put(c.getDouble(3)).put(c.getDouble(4)).put(c.getLong(5))
+
     /** Saved candles before [before] (seconds), oldest first. */
     fun read(symbol: String, tf: String, before: Long = Long.MAX_VALUE): JSONObject {
         val out = ArrayList<JSONArray>()
@@ -122,8 +127,7 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
             "SELECT t,o,h,l,c,v FROM bars WHERE symbol=? AND tf=? AND t<$before ORDER BY t DESC LIMIT $WINDOW",
             arrayOf(symbol, tf),
         ).use {
-            while (it.moveToNext()) out.add(JSONArray().put(it.getLong(0)).put(it.getDouble(1)).put(it.getDouble(2))
-                .put(it.getDouble(3)).put(it.getDouble(4)).put(it.getLong(5)))
+            while (it.moveToNext()) out.add(row(it))
         }
         out.reverse()
         return JSONObject().put("candles", JSONArray(out))
@@ -141,6 +145,20 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
             while (it.moveToNext()) out.add(Bar(it.getLong(0), it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getDouble(4)))
         }
         return out
+    }
+
+    /** Candles with volume from [since] (seconds) to now, for the volume profile. Brought up to date first. */
+    fun since(store: Store, symbol: String, tf: String, since: Long): String {
+        update(store, symbol, tf)
+        backfill(store, symbol, tf, 0, since)
+        val out = JSONArray()
+        readableDatabase.rawQuery(
+            "SELECT t,o,h,l,c,v FROM bars WHERE symbol=? AND tf=? AND t>=$since ORDER BY t",
+            arrayOf(symbol, tf),
+        ).use {
+            while (it.moveToNext()) out.put(row(it))
+        }
+        return JSONObject().put("candles", out).toString()
     }
 
     /** Latest candles, brought up to date first. */

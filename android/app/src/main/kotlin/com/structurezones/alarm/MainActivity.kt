@@ -20,6 +20,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val io = Executors.newFixedThreadPool(3)
     private val structureWork = Executors.newSingleThreadExecutor()
+    private val profileWork = Executors.newSingleThreadExecutor()
     private var soundResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -142,6 +143,19 @@ class MainActivity : FlutterActivity() {
                 if (!store.monitoring) throw ApiException(0, "The app is switched off. Turn it on from Home.")
                 History.get(this).candles(store, call.argument<String>("symbol")!!, call.argument<String>("tf")!!)
             }
+            // Its own thread: finer candles for a long range take a while.
+            "profileBars" -> profileWork.execute {
+                try {
+                    if (!store.monitoring) throw ApiException(0, "The app is switched off. Turn it on from Home.")
+                    val value = History.get(this).since(
+                        store, call.argument<String>("symbol")!!, call.argument<String>("tf")!!,
+                        call.argument<Number>("since")!!.toLong(),
+                    )
+                    runOnUiThread { result.success(value) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("profile", e.message ?: "Volume data failed.", null) }
+                }
+            }
             "olderCandles" -> background {
                 History.get(this).read(
                     call.argument<String>("symbol")!!, call.argument<String>("tf")!!,
@@ -170,6 +184,11 @@ class MainActivity : FlutterActivity() {
             "loadShapes" -> result.success(store.prefs.getString("shapes-" + call.argument<String>("symbol"), "[]"))
             "saveShapes" -> {
                 store.prefs.edit().putString("shapes-" + call.argument<String>("symbol"), call.argument<String>("json")).apply()
+                result.success(null)
+            }
+            "loadProfile" -> result.success(store.prefs.getString("volumeProfile", "{}"))
+            "saveProfile" -> {
+                store.prefs.edit().putString("volumeProfile", call.argument<String>("json")).apply()
                 result.success(null)
             }
             "addPriceAlarm" -> {
