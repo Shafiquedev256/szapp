@@ -156,6 +156,13 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread { result.error("profile", e.message ?: "Volume data failed.", null) }
                 }
             }
+            "replaySaved" -> background { History.get(this).saved() }
+            "replayBars" -> background {
+                History.get(this).around(
+                    call.argument<String>("symbol")!!, call.argument<String>("tf")!!,
+                    call.argument<Number>("at")!!.toLong(),
+                )
+            }
             "olderCandles" -> background {
                 History.get(this).read(
                     call.argument<String>("symbol")!!, call.argument<String>("tf")!!,
