@@ -13,6 +13,7 @@ import '../data/volume_profile.dart';
 import 'chart_painter.dart';
 import 'common.dart';
 import 'draw_tools.dart';
+import 'replay.dart';
 import 'volume_profile_layer.dart';
 import 'volume_profile_sheet.dart';
 import 'zone_editor.dart';
@@ -647,6 +648,11 @@ class _ChartScreenState extends State<ChartScreen> {
                           ),
                         ),
                   actions: [
+                    IconButton(
+                      tooltip: 'Bar replay',
+                      icon: const Icon(Icons.history),
+                      onPressed: () => openReplay(context, symbol: text(pair['symbol']), tf: tf),
+                    ),
                     IconButton(
                       tooltip: fitZones ? 'Fit candles' : 'Fit all zones',
                       icon: Icon(fitZones ? Icons.unfold_less : Icons.unfold_more),

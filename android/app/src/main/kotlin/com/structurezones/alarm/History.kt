@@ -150,6 +150,27 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
         return JSONObject().put("candles", JSONArray(out))
     }
 
+    /** Saved ranges as [symbol, tf, first, last]. Reads the phone only. */
+    fun saved(): String {
+        val out = JSONArray()
+        readableDatabase.rawQuery("SELECT symbol,tf,MIN(t),MAX(t) FROM bars GROUP BY symbol,tf", null).use {
+            while (it.moveToNext()) out.put(JSONArray().put(it.getString(0)).put(it.getString(1)).put(it.getLong(2)).put(it.getLong(3)))
+        }
+        return out.toString()
+    }
+
+    /** Candles on both sides of [at] (seconds), oldest first, for bar replay. Reads the phone only. */
+    fun around(symbol: String, tf: String, at: Long): String {
+        val out = read(symbol, tf, at).getJSONArray("candles")
+        readableDatabase.rawQuery(
+            "SELECT t,o,h,l,c,v FROM bars WHERE symbol=? AND tf=? AND t>=$at ORDER BY t LIMIT 3000",
+            arrayOf(symbol, tf),
+        ).use {
+            while (it.moveToNext()) out.put(row(it))
+        }
+        return JSONObject().put("candles", out).toString()
+    }
+
     /** Every candle from [since] (seconds) to now, brought up to date first. */
     fun from(store: Store, symbol: String, tf: String, since: Long): List<Bar> {
         update(store, symbol, tf)

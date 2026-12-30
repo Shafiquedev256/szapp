@@ -12,6 +12,7 @@ import 'ui/home.dart';
 import 'ui/login.dart';
 import 'ui/pairs.dart';
 import 'ui/price_alarms.dart';
+import 'ui/replay.dart';
 import 'ui/settings.dart';
 import 'ui/setup.dart';
 import 'ui/zones.dart';
@@ -96,6 +97,11 @@ class _ShellState extends State<Shell> {
           icon: const Icon(Icons.candlestick_chart),
           onPressed: () => Navigator.of(context)
               .push(MaterialPageRoute<void>(builder: (_) => const ChartScreen())),
+        ),
+        IconButton(
+          tooltip: 'Bar replay (offline)',
+          icon: const Icon(Icons.history),
+          onPressed: () => openReplay(context),
         ),
         IconButton(
           tooltip: 'Pairs without zones',
