@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import 'draw_tools.dart';
+import 'volume_profile_layer.dart';
 
 class Candle {
-  Candle(this.time, this.open, this.high, this.low, this.close);
+  Candle(this.time, this.open, this.high, this.low, this.close, [this.volume = 0]);
 
   factory Candle.from(List c) => Candle((c[0] as num).toInt(), (c[1] as num).toDouble(), (c[2] as num).toDouble(),
-      (c[3] as num).toDouble(), (c[4] as num).toDouble());
+      (c[3] as num).toDouble(), (c[4] as num).toDouble(), c.length > 5 ? (c[5] as num).toDouble() : 0);
 
   final int time; // open time, UTC seconds
   final double open;
   double high, low, close;
+  final double volume; // tick volume; 0 until the candle has been downloaded
 
   void update(double price) {
     close = price;
@@ -44,12 +46,14 @@ class ChartPainter extends CustomPainter {
     required this.ink,
     required this.view,
     required this.shapes,
+    required this.profile,
     this.selected,
   });
 
   final ChartView view;
   final List<Shape> shapes;
   final Shape? selected;
+  final VolumeProfileLayer profile;
 
   final List<Candle> candles;
   final List<Json> zones;
@@ -65,6 +69,12 @@ class ChartPainter extends CustomPainter {
   static const demand = Color(0xFF66CDAA), supply = Color(0xFFFFA07A);
 
   static const axisWidth = 64.0, axisHeight = 20.0, rightGap = 5;
+
+  /// The candle position at the left edge, and the loaded candles on screen as [from, to).
+  static ({double first, int from, int to}) span(int count, double visible, double offset) {
+    final first = count + rightGap - visible - offset;
+    return (first: first, from: max(0, first.floor()), to: min(count, (first + visible).ceil()));
+  }
 
   /// Index of the candle covering [time]; far left when it is before the loaded history.
   double indexOf(int time) {
@@ -85,8 +95,7 @@ class ChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final width = size.width - axisWidth, height = size.height - axisHeight;
     final step = width / visible;
-    final first = candles.length + rightGap - visible - offset;
-    final from = max(0, first.floor()), to = min(candles.length, (first + visible).ceil());
+    final (:first, :from, :to) = span(candles.length, visible, offset);
     if (from >= to) return;
 
     var top = candles[from].high, bottom = candles[from].low;
@@ -161,6 +170,10 @@ class ChartPainter extends CustomPainter {
       label('${z['level']} ${buy ? 'Demand' : 'Supply'}$note', rect.topLeft - const Offset(0, 12), color);
     }
 
+    // Histograms sit behind the candles, their levels in front.
+    profile.prepare(view, from, to, shapes);
+    profile.paintHistograms(canvas, view, up, down);
+
     for (var i = from; i < to; i++) {
       final c = candles[i], cx = x(i.toDouble());
       paint.color = c.close >= c.open ? up : down;
@@ -194,6 +207,7 @@ class ChartPainter extends CustomPainter {
       painter.paint(canvas, Offset(xAt(time) - painter.width * fx, y(t[1] as num) - painter.height * fy));
     }
 
+    profile.paintLevels(canvas, view, ink, digits);
     paintShapes(canvas, view, shapes, selected, digits);
 
     if (bid != null) {
@@ -202,6 +216,7 @@ class ChartPainter extends CustomPainter {
     canvas.restore();
 
     final surface = ink.computeLuminance() > 0.5 ? Colors.black : Colors.white;
+    profile.paintAxisPrices(canvas, view, digits);
     if (bid != null) label(price(bid, digits), Offset(width + 4, y(bid!) - 6), surface, back: ink);
 
     final at = cross;
@@ -222,6 +237,7 @@ class ChartPainter extends CustomPainter {
         );
       }
     }
+    profile.paintReadout(canvas, view, at, ink, surface, digits);
   }
 
   static Color _colour(Object? hex) => Color(0xFF000000 | int.parse(text(hex).substring(1), radix: 16));

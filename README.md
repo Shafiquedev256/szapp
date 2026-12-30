@@ -47,5 +47,21 @@ optimisation exemption and autostart. Turn alarm volume up, then use Settings > 
 In Settings > Starting points, enter the EA API key. Points A and B are fetched from contoler.vercel.app and
 saved on the phone. Structure is calculated from cTrader candles and drawn only for pairs that have them.
 
+## Volume profile
+On the chart, the bar-chart button sets up two profiles:
+* **Visible range**: the candles on screen; it follows every scroll and zoom.
+* **Session**: one profile per forex day (17:00 New York) or week. Day profiles need H1 or lower, week
+  profiles H4 or lower. Untouched earlier POCs can be extended until price returns to them.
+
+The **fixed range** drawing tool measures any stretch: drag across it, then move either edge. It is saved per pair.
+
+Each profile shows the point of control (POC), the value area (VAH and VAL, 68/70/80 %), rising and falling
+volume, high and low volume nodes and the developing POC. Long-press a row to read its volume.
+
+Volume is cTrader **tick volume** (price changes), not traded lots: forex has no central exchange. The
+rising/falling split follows each candle's direction; it is not order-flow delta. A candle's volume is shared
+evenly over its high to low, so the app uses finer candles than the chart's when it can; the chart names the
+timeframe used.
+
 ## Updates
 Install a new APK over the old one. Keep the same four signing secrets and never uninstall first.

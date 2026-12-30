@@ -8,9 +8,12 @@ import 'package:flutter/services.dart';
 import '../data/api.dart';
 import '../data/bridge.dart';
 import '../data/models.dart';
+import '../data/volume_profile.dart';
 import 'chart_painter.dart';
 import 'common.dart';
 import 'draw_tools.dart';
+import 'volume_profile_layer.dart';
+import 'volume_profile_sheet.dart';
 
 /// Opens the chart for one pair. Without a pair it starts on the first one.
 Future<void> openChart(BuildContext context,
@@ -60,6 +63,8 @@ class _ChartScreenState extends State<ChartScreen> {
   String watching = '';
 
   final view = ChartView();
+  final profile = VolumeProfileLayer();
+  final profileFeed = ProfileFeed();
   List<Shape> shapes = [];
   String shapesFor = '';
   ShapeKind? tool;
@@ -79,6 +84,34 @@ class _ChartScreenState extends State<ChartScreen> {
   }
 
   void saveShapes() => Bridge.call('saveShapes', {'symbol': shapesFor, 'json': Shape.encode(shapes)});
+
+  Future<void> loadProfileSettings() async {
+    final raw = await Bridge.call<String>('loadProfile');
+    if (!mounted) return;
+    setState(() => profile.settings = ProfileSettings.decode(raw));
+  }
+
+  void openProfileSettings() => showProfileSettings(context, profile.settings, (next) {
+        setState(() => profile.settings = next);
+        Bridge.call('saveProfile', {'json': next.encode()});
+        refreshProfile();
+      });
+
+  /// Fetches finer candles for the profiles on screen; they appear when the download finishes.
+  Future<void> refreshProfile() async {
+    if (candles.isEmpty) return;
+    final at = ChartPainter.span(candles.length, visible, offset);
+    final since = profile.oldestNeeded(candles, at.from, at.to, shapes, seconds[tf]!);
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final source = since == null ? tf : sourceTimeframe(seconds, tf, since, now);
+    final changed = await profileFeed.refresh(
+      symbol: text(pair['symbol']),
+      tf: source == tf ? null : source,
+      period: seconds[source]!,
+      since: since ?? now,
+    );
+    if (changed && mounted) setState(() {});
+  }
 
   /// Reads saved history when the user scrolls near the oldest loaded candle.
   Future<void> loadOlder() async {
@@ -105,7 +138,7 @@ class _ChartScreenState extends State<ChartScreen> {
     final kind = tool;
     if (kind != null) {
       final at = view.anchor(down, view.period);
-      final shape = Shape(kind, at, at);
+      final shape = Shape(kind, at, at, 0, view.period);
       shapes.add(shape);
       selected = shape;
       handle = 1;
@@ -134,11 +167,20 @@ class _ChartScreenState extends State<ChartScreen> {
 
   void gestureEnd() {
     if (handle == null) return;
+    final shape = selected;
+    if (shape != null && shape.kind == ShapeKind.volumeRange) {
+      // Only an edited end takes the length of this timeframe's candles.
+      final movedEnd = handle == -1 ||
+          (handle == 0 && shape.a.time >= shape.b.time) ||
+          (handle == 1 && shape.b.time >= shape.a.time);
+      if (movedEnd) shape.span = view.period;
+    }
     setState(() {
       handle = null;
       tool = null;
     });
     saveShapes();
+    refreshProfile();
   }
 
   void tap() => setState(() {
@@ -154,8 +196,10 @@ class _ChartScreenState extends State<ChartScreen> {
           saveShapes();
           return;
         }
-        final found = shapes.reversed.where((s) => s.hit(view, down) != null);
-        selected = found.isEmpty ? null : found.first;
+        // A volume range covers a wide area, so lines and boxes inside it are picked first.
+        final found = shapes.reversed.where((s) => s.hit(view, down) != null).toList();
+        final lines = found.where((s) => s.kind != ShapeKind.volumeRange);
+        selected = lines.isNotEmpty ? lines.first : (found.isEmpty ? null : found.first);
       });
 
   Widget toolbar() => SingleChildScrollView(
@@ -173,6 +217,12 @@ class _ChartScreenState extends State<ChartScreen> {
               }),
             ),
           if (selected != null) ...[
+            if (selected!.kind == ShapeKind.volumeRange)
+              IconButton(
+                tooltip: 'Volume profile settings',
+                icon: const Icon(Icons.tune),
+                onPressed: openProfileSettings,
+              ),
             IconButton(
               tooltip: 'Change colour',
               icon: Icon(Icons.palette, color: selected!.paintColor),
@@ -199,6 +249,7 @@ class _ChartScreenState extends State<ChartScreen> {
   @override
   void initState() {
     super.initState();
+    loadProfileSettings();
     tick();
     timer = Timer.periodic(
       const Duration(seconds: 2),
@@ -299,6 +350,7 @@ class _ChartScreenState extends State<ChartScreen> {
         shapes = [];
         shapesFor = '';
       }
+      profileFeed.clear();
       error = null;
       loadedAt = DateTime(0);
       request++;
@@ -357,6 +409,7 @@ class _ChartScreenState extends State<ChartScreen> {
       if (mine != request || !mounted) return;
 
       // Not awaited: live prices keep moving while history downloads.
+      refreshProfile();
       if (!drawing && DateTime.now().difference(drawnAt).inSeconds >= (due ? 10 : 60)) {
         loadStructure(mine);
       }
@@ -507,6 +560,7 @@ class _ChartScreenState extends State<ChartScreen> {
                 ink: Theme.of(context).colorScheme.onSurface,
                 view: view..period = seconds[tf]!,
                 shapes: shapes,
+                profile: profile..feed = profileFeed,
                 selected: selected,
               ),
             ),
@@ -565,6 +619,13 @@ class _ChartScreenState extends State<ChartScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        IconButton(
+                          tooltip: 'Volume profile',
+                          icon: const Icon(Icons.bar_chart),
+                          isSelected: profile.settings.visibleRange || profile.settings.sessions,
+                          onPressed: openProfileSettings,
+                        ),
+                        const Spacer(),
                         IconButton(tooltip: 'Zoom out', icon: const Icon(Icons.zoom_out), onPressed: () => zoom(1.4)),
                         IconButton(tooltip: 'Zoom in', icon: const Icon(Icons.zoom_in), onPressed: () => zoom(1 / 1.4)),
                         IconButton(tooltip: 'Reset zoom', icon: const Icon(Icons.restart_alt), onPressed: resetZoom),

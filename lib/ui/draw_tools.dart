@@ -13,7 +13,8 @@ enum ShapeKind {
   vertical('Vertical line', Icons.more_vert),
   rectangle('Rectangle', Icons.rectangle_outlined),
   ellipse('Ellipse', Icons.circle_outlined),
-  fibonacci('Fibonacci retracement', Icons.stacked_line_chart);
+  fibonacci('Fibonacci retracement', Icons.stacked_line_chart),
+  volumeRange('Fixed range volume profile', Icons.align_horizontal_left);
 
   const ShapeKind(this.title, this.icon);
   final String title;
@@ -62,7 +63,7 @@ class ChartView {
 }
 
 class Shape {
-  Shape(this.kind, this.a, this.b, [this.color = 0]);
+  Shape(this.kind, this.a, this.b, [this.color = 0, this.span = 0]);
 
   static const colors = [Color(0xFF2962FF), Color(0xFFFF9800), Color(0xFFE91E63), Color(0xFF9C27B0)];
   static const levels = [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0];
@@ -70,10 +71,39 @@ class Shape {
   final ShapeKind kind;
   Anchor a, b;
   int color;
+
+  /// Volume ranges only: length in seconds of the last candle, so it stays whole on finer timeframes.
+  int span;
+
+  /// The time covered by a volume range, end exclusive.
+  ({int start, int end}) get range => (start: min(a.time, b.time), end: max(a.time, b.time) + max(span, 1));
+
+  /// The screen area of a volume range: its times, and the highs and lows of the candles inside.
+  Rect rangeBox(ChartView view) {
+    final (:start, :end) = range;
+    final left = view.offsetOf(Anchor(min(a.time, b.time), 0)).dx - view.step / 2;
+    var last = max(a.time, b.time);
+    double? high, low;
+    for (final c in view.candles) {
+      if (c.time < start || c.time >= end) continue;
+      // On a finer timeframe several candles fit inside the end candle it was drawn on.
+      last = max(last, c.time);
+      high = high == null ? c.high : max(high, c.high);
+      low = low == null ? c.low : min(low, c.low);
+    }
+    final right = view.offsetOf(Anchor(last, 0)).dx + view.step / 2;
+    return Rect.fromLTRB(
+      left,
+      view.offsetOf(Anchor(a.time, high ?? max(a.price, b.price))).dy,
+      right,
+      view.offsetOf(Anchor(a.time, low ?? min(a.price, b.price))).dy,
+    );
+  }
+
   Color get paintColor => colors[color % colors.length];
 
   static String encode(List<Shape> shapes) => jsonEncode([
-        for (final s in shapes) [s.kind.name, s.a.time, s.a.price, s.b.time, s.b.price, s.color]
+        for (final s in shapes) [s.kind.name, s.a.time, s.a.price, s.b.time, s.b.price, s.color, s.span]
       ]);
 
   static List<Shape> decode(String? raw) => [
@@ -83,6 +113,7 @@ class Shape {
             Anchor(v[1] as int, (v[2] as num).toDouble()),
             Anchor(v[3] as int, (v[4] as num).toDouble()),
             v[5] as int,
+            v.length > 6 ? v[6] as int : 0,
           )
       ];
 
@@ -92,6 +123,12 @@ class Shape {
     const reach = 18.0;
     if (kind == ShapeKind.horizontal) return (p.dy - from.dy).abs() < reach ? -1 : null;
     if (kind == ShapeKind.vertical) return (p.dx - from.dx).abs() < reach ? -1 : null;
+    if (kind == ShapeKind.volumeRange) {
+      final box = rangeBox(view), aFirst = a.time <= b.time;
+      if ((p - box.centerLeft).distance < reach) return aFirst ? 0 : 1;
+      if ((p - box.centerRight).distance < reach) return aFirst ? 1 : 0;
+      return box.inflate(reach / 2).contains(p) ? -1 : null;
+    }
     if ((p - from).distance < reach) return 0;
     if ((p - to).distance < reach) return 1;
     if (kind == ShapeKind.trend || kind == ShapeKind.ray) {
@@ -142,8 +179,19 @@ void paintShapes(Canvas canvas, ChartView view, List<Shape> shapes, Shape? selec
             ..layout()
             ..paint(canvas, Offset(min(from.dx, to.dx), y - 12));
         }
+      case ShapeKind.volumeRange:
+        // The histogram comes from the volume profile layer; this is its frame.
+        final box = s.rangeBox(view);
+        canvas.drawLine(Offset(box.left, 0), Offset(box.left, view.size.height), line..strokeWidth = 0.8);
+        canvas.drawLine(Offset(box.right, 0), Offset(box.right, view.size.height), line);
+        if (s == selected) {
+          canvas.drawRect(box, fill);
+          for (final p in [box.centerLeft, box.centerRight]) {
+            canvas.drawCircle(p, 6, Paint()..color = s.paintColor);
+          }
+        }
     }
-    if (s == selected) {
+    if (s == selected && s.kind != ShapeKind.volumeRange) {
       for (final p in s.kind.single ? [from] : [from, to]) {
         canvas.drawCircle(p, 5, Paint()..color = s.paintColor);
       }
