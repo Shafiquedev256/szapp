@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Candles kept on the phone, up to 3 years. Stored without gaps between the oldest and newest. */
+/** Candles kept on the phone: 3 years, or as far back as a download asked for. Stored without gaps between the oldest and newest. */
 class History private constructor(context: Context) : SQLiteOpenHelper(context, "history.db", null, 1) {
     companion object {
         /** Candles handed to the chart and the phone's market structure. */
@@ -22,23 +22,34 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
 
         fun status(): Map<String, Any> = mapOf("running" to running, "progress" to progress)
 
-        /** Downloads every database pair and timeframe. Safe to run again: it carries on where it stopped. */
-        @Synchronized fun download(context: Context) {
+        /**
+         * Downloads [years] of every timeframe for [only], or for every database pair when it is empty.
+         * Safe to run again: it carries on where it stopped.
+         */
+        @Synchronized fun download(context: Context, only: String, years: Int) {
             if (running) return
             val store = Store(context)
-            val pairs = store.set("dbPairs").sorted()
+            val pairs = if (only.isEmpty()) store.set("dbPairs").sorted() else listOf(only)
+            val start = System.currentTimeMillis() - CTraderLogic.yearsMs(years)
             if (pairs.isEmpty()) { progress = "No pairs yet. Wait a minute after turning monitoring on."; return }
             running = true
             Thread {
                 val failed = mutableListOf<String>()
+                val short = mutableListOf<String>() // timeframes the broker could not fill
                 val history = get(context)
                 for (symbol in pairs) {
                     for (tf in CTraderLogic.PERIODS.keys) {
                         if (!store.monitoring) break
-                        progress = "Downloading $symbol $tf…"
+                        progress = "Downloading $symbol $tf, $years ${if (years == 1) "year" else "years"}…"
                         try {
+                            // Remembered first, so the cleanup in update() keeps these candles.
+                            val saved = store.long("historyFrom-$symbol")
+                            if (saved == 0L || start < saved) store.setLong("historyFrom-$symbol", start)
                             history.update(store, symbol, tf)
-                            history.backfill(store, symbol, tf, Int.MAX_VALUE)
+                            history.backfill(store, symbol, tf, Int.MAX_VALUE, floor = start)
+                            val oldest = history.number("SELECT MIN(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf)
+                            // Two weeks of slack for weekends and holidays at the far end.
+                            if (oldest == null || oldest * 1000 > start + 14 * 86_400_000L) short += "$symbol $tf"
                         } catch (e: Exception) {
                             failed += "$symbol $tf: ${e.message}"
                         }
@@ -46,7 +57,8 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
                 }
                 progress = when {
                     !store.monitoring -> "Stopped: the app was switched off."
-                    failed.isEmpty() -> "Done."
+                    failed.isEmpty() && short.isEmpty() -> "Done."
+                    failed.isEmpty() -> "Done. The broker has less than asked for: ${short.joinToString()}."
                     else -> "Finished with ${failed.size} errors. Tap again to retry. ${failed.first()}"
                 }
                 running = false
@@ -81,7 +93,7 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
 
     /** Fetches from the newest saved candle up to now, oldest first. */
     private fun update(store: Store, symbol: String, tf: String) {
-        val cutoff = keepFrom(store)
+        val cutoff = keepFrom(store, symbol)
         writableDatabase.execSQL("DELETE FROM bars WHERE symbol=? AND tf=? AND t<?", arrayOf<Any>(symbol, tf, cutoff / 1000))
         var from = (number("SELECT MAX(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: return) * 1000
         val now = System.currentTimeMillis()
@@ -92,23 +104,28 @@ class History private constructor(context: Context) : SQLiteOpenHelper(context, 
         }
     }
 
-    /** 3 years, or 1 year before a point A that is older than that. In milliseconds. */
-    private fun keepFrom(store: Store): Long =
-        AnchorLogic.keepFrom(Anchors.oldest(store), System.currentTimeMillis() / 1000) * 1000
+    /** 3 years, or 1 year before an older point A, or further if a download asked for it. In milliseconds. */
+    private fun keepFrom(store: Store, symbol: String): Long {
+        val usual = AnchorLogic.keepFrom(Anchors.oldest(store), System.currentTimeMillis() / 1000) * 1000
+        val asked = store.long("historyFrom-$symbol")
+        return if (asked > 0) minOf(usual, asked) else usual
+    }
 
     /**
      * Fetches older candles, newest first, until [want] are saved and the history reaches [since] (seconds),
-     * or the broker has no more.
+     * or the broker has no more. Never goes back past [floor] (milliseconds).
      */
-    private fun backfill(store: Store, symbol: String, tf: String, want: Int, since: Long = Long.MAX_VALUE) {
-        val cutoff = keepFrom(store)
+    private fun backfill(
+        store: Store, symbol: String, tf: String, want: Int, since: Long = Long.MAX_VALUE,
+        floor: Long = keepFrom(store, symbol),
+    ) {
         var to = number("SELECT MIN(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf)?.times(1000) ?: System.currentTimeMillis()
         var empty = 0
-        while (to > cutoff && empty < 3 && store.monitoring &&
+        while (to > floor && empty < 3 && store.monitoring &&
             ((number("SELECT COUNT(*) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: 0) < want ||
                 (number("SELECT MIN(t) FROM bars WHERE symbol=? AND tf=?", symbol, tf) ?: Long.MAX_VALUE) > since)
         ) {
-            val from = maxOf(to - CTraderLogic.chunkMs(tf), cutoff)
+            val from = maxOf(to - CTraderLogic.chunkMs(tf), floor)
             val bars = CTraderFeed.trendbars(store, symbol, tf, from, to)
             save(symbol, tf, bars)
             empty = if (bars.isEmpty()) empty + 1 else 0

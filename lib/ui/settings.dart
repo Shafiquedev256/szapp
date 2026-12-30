@@ -4,6 +4,7 @@ import '../data/api.dart';
 import '../data/bridge.dart';
 import '../data/models.dart';
 import 'anchors.dart';
+import 'ctrader.dart';
 import 'setup.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -92,6 +93,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: const Text('Starting points'),
           subtitle: const Text('EA API key and saved points A and B'),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AnchorsScreen())),
+        ),
+        ListTile(
+          title: const Text('cTrader and history download'),
+          subtitle: const Text('Keys, and candles by pair and years'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CTraderScreen())),
         ),
         heading('Phone and account'),
         ListTile(

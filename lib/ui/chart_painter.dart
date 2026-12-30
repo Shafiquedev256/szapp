@@ -208,7 +208,7 @@ class ChartPainter extends CustomPainter {
     }
 
     profile.paintLevels(canvas, view, ink, digits);
-    paintShapes(canvas, view, shapes, selected, digits);
+    paintShapes(canvas, view, shapes, selected, text(pair['symbol']), digits);
 
     if (bid != null) {
       canvas.drawLine(Offset(0, y(bid!)), Offset(width, y(bid!)), paint..color = ink.withValues(alpha: 0.6));

@@ -65,3 +65,19 @@ timeframe used.
 
 ## Updates
 Install a new APK over the old one. Keep the same four signing secrets and never uninstall first.
+
+## Editing zones
+Needs the matching update of the contoler server; deploy that first.
+* Zones tab: **Add zone**, or the menu on a zone card to edit or delete it. Home cards have the same menu.
+* Chart: draw a rectangle, select it and tap **Save as zone**.
+
+An edited or added zone is marked manual: the EA no longer updates its touched, confirmed or invalidated
+status. Change the status yourself in the editor. Alarms on this phone follow zone changes within about a minute.
+
+## Position tools
+The arrow buttons on the chart add a long or short position: tap for a 1:2 setup, or drag from the entry to
+the target. Select it to drag the entry, target, stop or right edge. It is saved per pair and places no orders.
+
+## History download
+Settings > cTrader and history download: choose one pair or all, and 1 to 10 years. A broker may hold less,
+especially on M5.

@@ -6,6 +6,8 @@ object CTraderLogic {
     val PERIODS = mapOf("M5" to 5, "M15" to 7, "M30" to 8, "H1" to 9, "H4" to 10, "D1" to 12)
     const val YEARS_MS = 3 * 365L * 86_400_000
 
+    fun yearsMs(years: Int): Long = years.coerceIn(1, 10) * 365L * 86_400_000
+
     /** Open API prices are integers in 1/100000 of a price unit. */
     fun price(raw: Long): Double = raw / 100_000.0
 
