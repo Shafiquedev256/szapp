@@ -5,6 +5,7 @@ data class Alert(
     val id: String, val alertId: String, val pairId: String, val symbol: String,
     val type: String, val direction: String, val timeframe: String,
     val price: Double?, val digits: Int, val receivedAt: Long, val late: Boolean,
+    val setup: String = "",
 )
 
 data class Rules(val mutedPairs: Set<String>, val mutedTypes: Set<String>, val silenceLate: Boolean)

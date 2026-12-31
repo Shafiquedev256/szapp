@@ -20,6 +20,7 @@ fun JSONObject.toAlert() = Alert(
     digits = optInt("digits", 5),
     receivedAt = parseTime(optString("receivedAt")),
     late = optBoolean("late"),
+    setup = optString("setup"),
 )
 
 fun Alert.title() = "$symbol  ${type.replace('_', ' ')}"
@@ -27,5 +28,6 @@ fun Alert.title() = "$symbol  ${type.replace('_', ' ')}"
 fun Alert.detail(): String {
     val p = price?.let { String.format(Locale.US, "%.${digits.coerceIn(0, 10)}f", it) } ?: "no price"
     val t = SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(receivedAt))
-    return "$direction · $timeframe · $p · $t"
+    val s = if (setup.isEmpty()) "" else "Confirmation $setup · "
+    return "$s$direction · $timeframe · $p · $t"
 }

@@ -1,9 +1,7 @@
 package com.structurezones.alarm
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ZoneLogicTest {
@@ -20,19 +18,30 @@ class ZoneLogicTest {
         }
     }
 
-    @Test fun demandConfirmsOnBodyCloseAboveLowerHigh() {
-        val hit = ZoneLogic.confirmation(bars(false), Structure.UP, 135.0, 100.0, 900, 0)
-        assertNotNull(hit)
-        assertTrue(bars(false).first { it.time == hit!!.time }.close > hit!!.level)
+    private fun demand(top: Double, bottom: Double) =
+        ZoneLogic.confirmation(bars(false), Structure.UP, top, bottom, 900, 0)
+
+    private fun supply(top: Double, bottom: Double) =
+        ZoneLogic.confirmation(bars(true), Structure.DOWN, top, bottom, 900, 0)
+
+    @Test fun levelInsideTheZoneIsA() {
+        assertEquals("A", demand(135.0, 100.0)?.setup)
+        assertEquals("A", supply(200.0, 165.0)?.setup)
     }
 
-    @Test fun supplyIsTheMirror() {
-        val buy = ZoneLogic.confirmation(bars(false), Structure.UP, 135.0, 100.0, 900, 0)!!
-        val sell = ZoneLogic.confirmation(bars(true), Structure.DOWN, 200.0, 165.0, 900, 0)!!
-        assertEquals(buy.time, sell.time)
+    @Test fun levelJustOutsideTheZoneIsB() {
+        assertEquals("B", demand(118.0, 100.0)?.setup)
+        assertEquals("B", supply(200.0, 182.0)?.setup)
     }
 
-    @Test fun lowerHighOutsideTheZoneDoesNotCount() {
-        assertNull(ZoneLogic.confirmation(bars(false), Structure.UP, 115.0, 100.0, 900, 0))
+    @Test fun levelFarFromTheZoneDoesNotCount() {
+        assertNull(demand(108.0, 100.0))
+        assertNull(supply(200.0, 192.0))
+    }
+
+    @Test fun wickBeyondTheFarSideInvalidates() {
+        // The lowest wick is 105 and the highest mirrored wick is 195.
+        assertNull(demand(135.0, 106.0))
+        assertNull(supply(194.0, 165.0))
     }
 }
