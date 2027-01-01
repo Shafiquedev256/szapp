@@ -165,6 +165,28 @@ object Anchors {
         return json(AnchorLogic.draw(bars, closed, origin, seconds, a, dayA.time, dayB), note)
     }
 
+    /**
+     * M15 candles (the last may be forming) and their breaks, for the trade warning. With starting points
+     * these are the chart's own; without them, the zone confirmation's.
+     */
+    fun breaks(context: Context, store: Store, symbol: String, broker: String, now: Long): Pair<List<Bar>, List<Break>> {
+        val history = History.get(context)
+        fun closed(bars: List<Bar>) = bars.filter { it.time + ZoneLogic.M15 <= now }
+        val a = all(store).firstOrNull { it.second.symbol == symbol && (broker.isBlank() || it.first == broker) }?.second
+        if (a != null) {
+            val since = AnchorLogic.historyStart(a.aTime, now)
+            val dayA = AnchorLogic.day(history.from(store, symbol, "D1", since), a.aTime)
+            if (dayA != null) {
+                val bars = history.from(store, symbol, "M15", since)
+                val origin = AnchorLogic.origin(bars, dayA.time, a.dir)
+                val done = closed(bars)
+                if (origin >= 0 && origin < done.size) return bars to Structure.run(done, origin, a.dir).breaks
+            }
+        }
+        val bars = LocalData.bars(JSONObject(history.candles(store, symbol, "M15")).getJSONArray("candles"))
+        return bars to Structure.run(closed(bars)).breaks
+    }
+
     private fun json(d: Drawing?, note: String): String = JSONObject()
         .put("lines", JSONArray(d?.lines.orEmpty().map { JSONArray(listOf(it.t1, it.p1, it.t2, it.p2, it.style, it.color)) }))
         .put("texts", JSONArray(d?.labels.orEmpty().map { JSONArray(listOf(it.time, it.price, it.text, it.anchor, it.color)) }))

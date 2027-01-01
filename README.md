@@ -78,6 +78,16 @@ status. Change the status yourself in the editor. Alarms on this phone follow zo
 The arrow buttons on the chart add a long or short position: tap for a 1:2 setup, or drag from the entry to
 the target. Select it to drag the entry, target, stop or right edge. It is saved per pair and places no orders.
 
+## Trades
+Draw a long or short position, select it and tap **Take trade**. The app places no orders: it records what you
+trade in MT5. The receipt button on Home opens open trades, history and statistics.
+
+* Monitoring must be on for alerts and for copying trades to the server.
+* The phone rings when TP or SL is reached, and on an M15 MSS against the trade. Confirm the close yourself:
+  cTrader prices can differ slightly from Exness.
+* Dollar figures assume a USD standard account, and can be typed over.
+* Trades are kept on the phone and copied to the server. Needs the matching contoler update; deploy that first.
+
 ## History download
 Settings > cTrader and history download: choose one pair or all, and 1 to 10 years. A broker may hold less,
 especially on M5.

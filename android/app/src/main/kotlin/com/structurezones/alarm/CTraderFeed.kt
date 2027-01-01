@@ -19,6 +19,7 @@ object CTraderFeed {
     private val client = OkHttpClient()
     private val pending = ConcurrentHashMap<String, ArrayBlockingQueue<JSONObject>>()
     private val bids = ConcurrentHashMap<Long, Double>()
+    private val asks = ConcurrentHashMap<Long, Double>()
     private val subscribed = ConcurrentHashMap.newKeySet<Long>()
     @Volatile private var socket: WebSocket? = null
     @Volatile private var ready = false
@@ -60,6 +61,7 @@ object CTraderFeed {
         socket?.cancel()
         socket = null
         bids.clear()
+        asks.clear()
         subscribed.clear()
         pending.values.forEach { it.offer(JSONObject()) }
     }
@@ -101,8 +103,11 @@ object CTraderFeed {
             val box = pending[m.optString("clientMsgId")]
             if (box != null) { box.offer(m); return }
             when (m.optInt("payloadType")) {
-                2131 -> if (body.has("bid")) {
+                2131 -> {
                     val id = body.getLong("symbolId")
+                    // A tick carries only the side that changed.
+                    if (body.has("ask")) asks[id] = CTraderLogic.price(body.getLong("ask"))
+                    if (!body.has("bid")) return
                     val bid = CTraderLogic.price(body.getLong("bid"))
                     bids[id] = bid
                     watcher?.let { (symbol, onTick) ->
@@ -125,6 +130,7 @@ object CTraderFeed {
         ready = false
         socket = null
         bids.clear()
+        asks.clear()
         subscribed.clear()
         error = why
         from.cancel()
@@ -201,10 +207,11 @@ object CTraderFeed {
         val store = Store(context)
         connect(store)
         val alarms = JSONArray(PriceAlarms.json(store))
-        val wanted = store.set("dbPairs") + (0 until alarms.length()).map { alarms.getJSONObject(it).optString("symbol") }
+        val wanted = store.set("dbPairs") + (0 until alarms.length()).map { alarms.getJSONObject(it).optString("symbol") } +
+            Trades.open(store).map { it.optString("symbol") }
         subscribe(wanted.mapNotNull { idOf(it) })
         val out = JSONObject()
-        for ((name, id) in symbols) bids[id]?.let { out.put(name, JSONObject().put("bid", it)) }
+        for ((name, id) in symbols) bids[id]?.let { out.put(name, JSONObject().put("bid", it).putOpt("ask", asks[id])) }
         return JSONObject().put("connected", ready).put("prices", out)
     }
 

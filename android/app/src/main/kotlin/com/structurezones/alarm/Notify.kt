@@ -15,6 +15,7 @@ object Notify {
     const val AUTH_ID = 5
     const val PRICE_ID = 6
     const val CONFIRM_ID = 7
+    const val TRADE_ID = 8
 
     fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
 

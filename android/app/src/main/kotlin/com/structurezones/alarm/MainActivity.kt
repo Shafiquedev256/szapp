@@ -222,6 +222,18 @@ class MainActivity : FlutterActivity() {
                 PriceAlarms.delete(store, call.argument<String>("id")!!)
                 result.success(null)
             }
+            "trades" -> result.success(Trades.json(store))
+            "saveTrade" -> {
+                Trades.save(store, org.json.JSONObject(call.argument<String>("json")!!))
+                result.success(null)
+            }
+            "deleteTrade" -> { Trades.delete(store, call.argument<String>("id")!!); result.success(null) }
+            "ignoreHit" -> { Trades.ignoreHit(store, call.argument<String>("id")!!); result.success(null) }
+            "syncTrades" -> background {
+                if (!store.monitoring) throw ApiException(0, "The app is switched off. Turn it on from Home.")
+                Trades.sync(store, api)
+                null
+            }
             "testAlarm" -> { MonitorService.send(this, MonitorService.TEST); result.success(null) }
             "stopAlarm" -> { MonitorService.send(this, MonitorService.STOP_ALARM); result.success(null) }
             "pickSound" -> {
