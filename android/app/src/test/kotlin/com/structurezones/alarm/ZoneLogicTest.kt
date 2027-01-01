@@ -18,25 +18,37 @@ class ZoneLogicTest {
         }
     }
 
-    private fun demand(top: Double, bottom: Double) =
-        ZoneLogic.confirmation(bars(false), Structure.UP, top, bottom, 900, 0)
+    private fun confirm(mirror: Boolean, top: Double, bottom: Double, since: Long = 900): Confirmation? {
+        val dir = if (mirror) Structure.DOWN else Structure.UP
+        val m15 = bars(mirror)
+        if (ZoneLogic.invalidated(m15, ZoneLogic.M15, dir, top, bottom, since)) return null
+        val touched = ZoneLogic.touch(m15, dir, top, bottom, since, 0)
+        return ZoneLogic.confirmation(Structure.run(m15).breaks, dir, top, bottom, touched)
+    }
 
-    private fun supply(top: Double, bottom: Double) =
-        ZoneLogic.confirmation(bars(true), Structure.DOWN, top, bottom, 900, 0)
+    private fun demand(top: Double, bottom: Double) = confirm(false, top, bottom)
+
+    private fun supply(top: Double, bottom: Double) = confirm(true, top, bottom)
 
     @Test fun levelInsideTheZoneIsA() {
         assertEquals("A", demand(135.0, 100.0)?.setup)
         assertEquals("A", supply(200.0, 165.0)?.setup)
     }
 
-    @Test fun levelJustOutsideTheZoneIsB() {
-        assertEquals("B", demand(118.0, 100.0)?.setup)
-        assertEquals("B", supply(200.0, 182.0)?.setup)
+    @Test fun levelOutsideTheZoneAtAnyDistanceStillConfirms() {
+        assertEquals("B", demand(108.0, 100.0)?.setup)
+        assertEquals("B", supply(200.0, 192.0)?.setup)
     }
 
-    @Test fun levelFarFromTheZoneDoesNotCount() {
-        assertNull(demand(108.0, 100.0))
-        assertNull(supply(200.0, 192.0))
+    @Test fun noTouchNoConfirmation() {
+        assertNull(demand(100.0, 90.0))
+        assertNull(supply(210.0, 200.0))
+    }
+
+    @Test fun mssBeforeTheTouchDoesNotCount() {
+        val breaks = listOf(Break(true, Structure.UP, 120.0, 900, 1800))
+        assertNull(ZoneLogic.confirmation(breaks, Structure.UP, 110.0, 100.0, 2700))
+        assertNull(ZoneLogic.confirmation(breaks, Structure.DOWN, 130.0, 110.0, 900))
     }
 
     @Test fun wickBeyondTheFarSideInvalidates() {

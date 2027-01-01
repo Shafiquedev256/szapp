@@ -16,11 +16,18 @@ object LocalData {
 
     /** Keeps the H4 zones so they stay tracked when the EA or the server is offline. */
     fun saveZones(s: Store, zones: JSONArray, pairs: JSONArray) {
-        val pairIds = (0 until pairs.length()).map { pairs.getJSONObject(it) }
-            .associate { it.optString("symbol") to it.optString("_id") }
+        val list = (0 until pairs.length()).map { pairs.getJSONObject(it) }
+        val pairIds = list.associate { it.optString("symbol") to it.optString("_id") }
+        // Picks the right starting points when two MT5 brokers have the same symbol.
+        val brokers = list.associate {
+            it.optString("symbol") to if (it.isNull("broker")) "" else it.optString("broker")
+        }
         val h4 = (0 until zones.length()).map { zones.getJSONObject(it) }
             .filter { it.optString("level") == "H4" && it.optString("symbol") in pairIds }
-            .map { it.put("pairId", pairIds.getValue(it.optString("symbol"))) }
+            .map {
+                it.put("pairId", pairIds.getValue(it.optString("symbol")))
+                    .put("broker", brokers.getValue(it.optString("symbol")))
+            }
         s.prefs.edit().putString("h4Zones", JSONArray(h4).toString()).commit()
     }
 
