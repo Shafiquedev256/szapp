@@ -8,7 +8,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
-/** Watches M15 candles for the H4 zone confirmation. Works without the EA; sends nothing to the server. */
+/**
+ * Watches M15 candles for the H4 zone confirmation. Structure starts from the pair's point A, with its
+ * first direction taken from A to B, as on the chart. Works without the EA once the points are saved.
+ */
 class ConfirmWatcher(
     private val context: Context,
     private val store: Store,
@@ -39,6 +42,7 @@ class ConfirmWatcher(
             val muted = store.rules.mutedPairs
             val invalid = store.list("invalidZones").toSet()
             val cache = mutableMapOf<String, List<Bar>>()
+            val structures = mutableMapOf<String, Pair<List<Bar>, List<Break>>>()
             val failed = sortedSetOf<String>()
             fun candles(symbol: String, tf: String) = cache.getOrPut("$symbol|$tf") {
                 LocalData.bars(
@@ -48,13 +52,17 @@ class ConfirmWatcher(
             for (zone in LocalData.zones(store)) {
                 val key = key(zone)
                 if (key in done || key in invalid || checked[key] == boundary || zone.optString("pairId") in muted) continue
+                if (zone.optString("status") == "invalidated") continue
                 val symbol = zone.optString("symbol")
                 // One broken pair must not stop the zones after it.
                 try {
-                    val raw = candles(symbol, "M15")
+                    val broker = zone.optString("broker")
+                    val (raw, breaks) = structures.getOrPut("$symbol|$broker") {
+                        Anchors.breaks(context, store, symbol, broker, now)
+                    }
                     // Just after a close the server may not have the final candle yet: look again in 3 seconds.
                     if ((raw.lastOrNull()?.time ?: 0) < boundary && now - boundary < 20) continue
-                    check(zone, key, raw.filter { it.time + ZoneLogic.M15 <= now }, now) { candles(symbol, "H4") }
+                    check(zone, key, raw.filter { it.time + ZoneLogic.M15 <= now }, breaks, now) { candles(symbol, "H4") }
                     checked[key] = boundary
                 } catch (e: Exception) {
                     failed += symbol
@@ -85,7 +93,17 @@ class ConfirmWatcher(
     private fun key(z: JSONObject) =
         "${z.optString("_id")}|${z.optString("symbol")}|${z.optDouble("top")}|${z.optDouble("bottom")}"
 
-    private fun check(zone: JSONObject, key: String, m15: List<Bar>, now: Long, h4: () -> List<Bar>) {
+    /** The first touch is remembered, so it still counts after its candle leaves the saved window. */
+    private fun touched(key: String, found: Long): Long {
+        val saved = store.list("touchedZones")
+        saved.firstOrNull { it.substringBeforeLast('@') == key }?.let { return it.substringAfterLast('@').toLong() }
+        if (found > 0) store.saveList("touchedZones", (saved + "$key@$found").takeLast(500))
+        return found
+    }
+
+    private fun check(
+        zone: JSONObject, key: String, m15: List<Bar>, breaks: List<Break>, now: Long, h4: () -> List<Bar>,
+    ) {
         val top = zone.optDouble("top")
         val bottom = zone.optDouble("bottom")
         if (top.isNaN() || bottom.isNaN()) return
@@ -101,8 +119,11 @@ class ConfirmWatcher(
             store.saveList("invalidZones", (store.list("invalidZones") + key).takeLast(500))
             return
         }
-        val hit = ZoneLogic.confirmation(m15, dir, top, bottom, since, LocalData.seconds(zone.optString("touchedAt")))
-            ?: return
+        val touch = touched(
+            key,
+            ZoneLogic.touch(m15, dir, top, bottom, since, LocalData.seconds(zone.optString("touchedAt"))),
+        )
+        val hit = ZoneLogic.confirmation(breaks, dir, top, bottom, touch) ?: return
         val mss = hit.mss
         val closedAt = mss.time + ZoneLogic.M15
 
