@@ -15,6 +15,7 @@ import 'ui/price_alarms.dart';
 import 'ui/replay.dart';
 import 'ui/settings.dart';
 import 'ui/setup.dart';
+import 'ui/trades.dart';
 import 'ui/zones.dart';
 
 void main() => runApp(const App());
@@ -97,6 +98,12 @@ class _ShellState extends State<Shell> {
           icon: const Icon(Icons.candlestick_chart),
           onPressed: () => Navigator.of(context)
               .push(MaterialPageRoute<void>(builder: (_) => const ChartScreen())),
+        ),
+        IconButton(
+          tooltip: 'Trades',
+          icon: const Icon(Icons.receipt_long),
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const TradesScreen())),
         ),
         IconButton(
           tooltip: 'Bar replay (offline)',

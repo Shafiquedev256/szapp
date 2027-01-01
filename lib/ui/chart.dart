@@ -9,11 +9,14 @@ import 'package:flutter/services.dart';
 import '../data/api.dart';
 import '../data/bridge.dart';
 import '../data/models.dart';
+import '../data/trades.dart';
 import '../data/volume_profile.dart';
 import 'chart_painter.dart';
 import 'common.dart';
 import 'draw_tools.dart';
 import 'replay.dart';
+import 'trade_form.dart';
+import 'trades.dart';
 import 'volume_profile_layer.dart';
 import 'volume_profile_sheet.dart';
 import 'zone_editor.dart';
@@ -230,6 +233,16 @@ class _ChartScreenState extends State<ChartScreen> {
   Widget toolbar() => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [
+          // First, so it is on screen without scrolling the tools.
+          if (selected?.kind.position ?? false)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: FilledButton.icon(
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Take trade'),
+                onPressed: () => takeTrade(selected!),
+              ),
+            ),
           for (final k in ShapeKind.values)
             IconButton(
               tooltip: k.title,
@@ -277,6 +290,50 @@ class _ChartScreenState extends State<ChartScreen> {
           ],
         ]),
       );
+
+  /// Records the drawn position as a trade that is being taken. No order is placed.
+  Future<void> takeTrade(Shape position) async {
+    final symbol = text(pair['symbol']);
+    final direction = position.side == 1 ? 'long' : 'short';
+    final digits = (pair['digits'] as num?)?.toInt() ?? 5;
+    double rounded(double v) => double.parse(v.toStringAsFixed(digits));
+    final entry = rounded(position.a.price);
+    final repeated = (await loadTrades()).any((t) =>
+        t['status'] == 'open' && t['symbol'] == symbol && t['direction'] == direction && t['entry'] == entry);
+    final prices = await loadPrices();
+    final state = await Bridge.map('state');
+    if (!mounted) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final saved = await Navigator.of(context).push(MaterialPageRoute<bool>(
+      builder: (_) => TradeForm(isNew: true, prices: prices, {
+        'id': '$now-${Random().nextInt(1 << 30)}',
+        'pairId': text(pair['_id']),
+        'symbol': symbol,
+        'broker': text(pair['broker']),
+        'digits': digits,
+        'direction': direction,
+        'entry': entry,
+        'stop': rounded(position.stop),
+        'target': rounded(position.b.price),
+        'lots': 0.01,
+        'positions': 1,
+        'contractSize': contractSizeFor(symbol),
+        'takenAt': now ~/ 1000,
+        'note': repeated ? 'Second trade at the same entry.' : '',
+      }),
+    ));
+    if (saved != true || !mounted) return;
+    Bridge.call('syncTrades').ignore();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(state['monitoring'] == true
+          ? 'Trade saved and being watched.'
+          : 'Trade saved. Turn monitoring on to get its alerts.'),
+      action: SnackBarAction(
+        label: 'View',
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TradesScreen())),
+      ),
+    ));
+  }
 
   Future<void> saveAsZone(Shape box) async {
     final high = max(box.a.price, box.b.price), low = min(box.a.price, box.b.price);

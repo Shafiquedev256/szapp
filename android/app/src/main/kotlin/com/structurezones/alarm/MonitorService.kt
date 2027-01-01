@@ -66,6 +66,8 @@ class MonitorService : Service() {
     private var lastPairsCheck = 0L
     private lateinit var watcher: PriceWatcher
     private lateinit var confirmations: ConfirmWatcher
+    private lateinit var trades: TradeWatcher
+    private var lastTradeSync = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -82,6 +84,7 @@ class MonitorService : Service() {
         }
         watcher = PriceWatcher(this, store, onHit)
         confirmations = ConfirmWatcher(this, store, onHit)
+        trades = TradeWatcher(this, store, onHit)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -108,7 +111,7 @@ class MonitorService : Service() {
                 if (store.monitoring) schedule(0)
             }
         }
-        if (store.monitoring) { holdAwake(); armWatchdog(); watcher.start(); confirmations.start() }
+        if (store.monitoring) { holdAwake(); armWatchdog(); watcher.start(); confirmations.start(); trades.start() }
         return START_STICKY
     }
 
@@ -147,6 +150,7 @@ class MonitorService : Service() {
     private fun poll() {
         if (!store.monitoring) return
         flushRead()
+        syncTrades()
         // Switch-on time is stored in phone time and compared in server time.
         val enabled = store.long("enabledAt") + store.long("clockOffset")
         val since = Instant.ofEpochMilli(Logic.since(store.long("cursor"), enabled)).toString()
@@ -242,6 +246,15 @@ class MonitorService : Service() {
         } catch (_: Exception) { /* offline: retried on the next check */ }
     }
 
+    /** Changes go at once; otherwise a fetch every 5 minutes. */
+    private fun syncTrades() {
+        if (!Trades.pending(store) && SystemClock.elapsedRealtime() - lastTradeSync < 5 * 60_000) return
+        try {
+            Trades.sync(store, api)
+            lastTradeSync = SystemClock.elapsedRealtime()
+        } catch (_: Exception) { /* kept on the phone and retried on the next check */ }
+    }
+
     @Synchronized private fun ring() {
         val alerts = store.ringing().map { it.toAlert() }
         if (alerts.isEmpty()) return
@@ -310,6 +323,7 @@ class MonitorService : Service() {
     override fun onDestroy() {
         watcher.stop()
         confirmations.stop()
+        trades.stop()
         silence()
         worker.shutdownNow()
         if (wakeLock?.isHeld == true) wakeLock?.release()
